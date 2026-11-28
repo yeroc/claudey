@@ -69,6 +69,27 @@ Run the server in MCP mode to interact with MCP clients:
 java -jar target/quarkus-app/quarkus-run.jar
 ```
 
+### MCP Mode (HTTP daemon)
+
+`serve` runs one long-lived server that any number of MCP clients share. Clients sign in with OAuth: the browser shows a form for the JDBC URL, username and password, the server checks them by connecting, and the credentials are sealed (AES-GCM) inside the OAuth tokens. Clients only ever hold opaque tokens, so agents never see database credentials, and the server keeps no state. `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` are not used in this mode.
+
+```bash
+java -jar database/target/mcp-database-server-*.jar serve              # http://127.0.0.1:7432/mcp
+java -jar database/target/mcp-database-server-*.jar serve --port 8123
+```
+
+The server listens on `127.0.0.1` only.
+
+Register it with Claude Code, then run `/mcp`, pick the server and choose **Authenticate**:
+
+```bash
+claude mcp add --transport http orders-db http://127.0.0.1:7432/mcp
+```
+
+- **One registration per database.** Add the same URL again under another name (for example `claude mcp add --transport http analytics-db http://127.0.0.1:7432/mcp`) and sign in to that one with different credentials. Each registration keeps its own tokens and gets its own tools.
+- **Restarting the server signs everyone out.** Tokens are sealed with a key generated at startup, so a restart invalidates them all. Clients are asked to sign in again; `/mcp` → **Authenticate** goes straight to the form. To keep sign-ins across restarts, set `MCP_SEAL_KEY` to a base64-encoded 32-byte key (e.g. `openssl rand -base64 32`).
+- **Your browser can remember the form.** Its password manager can save and fill the JDBC URL, username and password.
+
 ### CLI Mode
 
 Execute commands directly from the command line:
