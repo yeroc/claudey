@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -242,6 +243,27 @@ class AuthorizationServerTest {
   void tellsTheSignInAnUnnamedClientHasNoName() throws Exception {
     assertThat("Should name no client",
         requestFor(null, REDIRECT_URI).clientName(), is(Optional.empty()));
+  }
+
+  @Test
+  void recognisesRedirectsToLoopbackAddresses() throws Exception {
+    for (String redirectUri : List.of("http://127.0.0.1:33418/callback",
+        "http://localhost:33418/callback", "http://LOCALHOST/callback",
+        "http://[::1]:33418/callback")) {
+      assertThat(redirectUri + " should be loopback",
+          requestFor(null, redirectUri).redirectsToLoopback(), is(true));
+    }
+  }
+
+  @Test
+  void recognisesRedirectsElsewhereAsNotLoopback() throws Exception {
+    for (String redirectUri : List.of("https://client.example/callback",
+        "http://client.example/callback", "http://127.0.0.2:33418/callback",
+        "https://127.0.0.1:33418/callback", "http://localhost.client.example/callback",
+        "com.example.app:/callback", "http://127.0.0.1:33418/call back")) {
+      assertThat(redirectUri + " should not be loopback",
+          requestFor(null, redirectUri).redirectsToLoopback(), is(false));
+    }
   }
 
   @Test

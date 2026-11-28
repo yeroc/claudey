@@ -197,14 +197,40 @@ class OAuthSignInTest {
   }
 
   @Test
-  void testSignInFormNamesTheRequestingClientAndWhereTheUserReturns() throws Exception {
+  void testSignInFormForALoopbackRedirectNamesTheClientOnly() throws Exception {
     JsonObject server = authorizationServerMetadata();
 
     String form = signInForm(server, register(server));
 
-    assertThat("Should name the client and where the user is returned to", form, containsString(
-        "OAuthSignInTest is requesting access to a database. After signing in you will be "
-            + "returned to http://127.0.0.1:33418."));
+    assertThat("Should name the client", form, containsString(
+        "<p>OAuthSignInTest is requesting access to a database.</p>"));
+    assertThat("Should not name the host of a redirect back to this device",
+        form, allOf(not(containsString("127.0.0.1")), not(containsString("sent to"))));
+  }
+
+  @Test
+  void testSignInFormWarnsWhereANonLoopbackRedirectSendsTheUser() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    String redirectUri = "https://client.example/callback";
+
+    String form = signInForm(server, register(server, "OAuthSignInTest", redirectUri), redirectUri);
+
+    assertThat("Should warn where the user will be sent", form, containsString(
+        "After signing in you will be sent to https://client.example. "
+            + "Only continue if you trust this site."));
+  }
+
+  @Test
+  void testSignInFormEscapesTheRedirectTarget() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    String redirectUri = "https://client.example/<b>callback</b>";
+
+    String form = signInForm(server, register(server, "OAuthSignInTest", redirectUri), redirectUri);
+
+    assertThat("Should show the redirect target as text", form, containsString(
+        "sent to https://client.example/&lt;b&gt;callback&lt;/b&gt;."));
+    assertThat("Should not render the redirect target as markup",
+        form, not(containsString("<b>")));
   }
 
   @Test
@@ -351,7 +377,12 @@ class OAuthSignInTest {
 
   /** Registers a client under the name, or unnamed when it is null. */
   private String register(JsonObject server, String clientName) throws Exception {
-    JsonObject metadata = new JsonObject().put("redirect_uris", JsonArray.of(REDIRECT_URI));
+    return register(server, clientName, REDIRECT_URI);
+  }
+
+  /** Registers a client for the redirect URI under the name, or unnamed when it is null. */
+  private String register(JsonObject server, String clientName, String redirectUri) throws Exception {
+    JsonObject metadata = new JsonObject().put("redirect_uris", JsonArray.of(redirectUri));
     if (clientName != null) {
       metadata.put("client_name", clientName);
     }
@@ -370,10 +401,15 @@ class OAuthSignInTest {
 
   /** Opens the authorization endpoint, returning the sign-in form shown. */
   private String signInForm(JsonObject server, String clientId) throws Exception {
+    return signInForm(server, clientId, REDIRECT_URI);
+  }
+
+  /** Opens the authorization endpoint for the redirect URI, returning the sign-in form shown. */
+  private String signInForm(JsonObject server, String clientId, String redirectUri) throws Exception {
     Map<String, String> query = new LinkedHashMap<>();
     query.put("response_type", "code");
     query.put("client_id", clientId);
-    query.put("redirect_uri", REDIRECT_URI);
+    query.put("redirect_uri", redirectUri);
     query.put("code_challenge", CHALLENGE);
     query.put("code_challenge_method", "S256");
     query.put("state", CLIENT_STATE);

@@ -102,15 +102,21 @@ final class JdbcSignIn implements SignIn {
   }
 
   /**
-   * The sign-in form, naming the client asking and where the user will be
-   * returned, and keeping what was entered except the password.
+   * The sign-in form, naming the client asking, warning where the user will be
+   * sent unless it is back to their own device, and keeping what was entered
+   * except the password.
    */
   private static void page(RoutingContext context, int status, AuthorizationRequest request,
       DatabaseCredentials entered, String problem) {
+    // A redirect to a loopback address returns to the client on the user's own device
+    String destinationWarning = request.redirectsToLoopback() ? "" :
+        "<p class=\"problem\">After signing in you will be sent to " + escape(request.redirectTarget())
+            + ". Only continue if you trust this site.</p>";
     String body = """
         <form method="post">
-          <p>%s is requesting access to a database. After signing in you will be returned to %s.</p>
+          <p>%s is requesting access to a database.</p>
           <p>It will be able to do anything the database account you enter here can do.</p>
+          %s
           %s
           <input type="hidden" name="request" value="%s">
           <label>JDBC URL
@@ -126,7 +132,7 @@ final class JdbcSignIn implements SignIn {
           <button type="submit">Connect</button>
         </form>""".formatted(
             escape(request.clientName().orElse("An MCP client")),
-            escape(request.redirectTarget()),
+            destinationWarning,
             problem == null ? "" : "<p class=\"problem\">" + escape(problem) + "</p>",
             escape(request.sealed()),
             escape(entered.url()),
