@@ -1,6 +1,8 @@
 package org.geekden.mcp.cli;
 
 import io.quarkus.runtime.Quarkus;
+import io.quarkus.runtime.QuarkusBindException;
+import io.quarkus.runtime.util.ExceptionUtil;
 import org.jboss.logging.Logger;
 import picocli.CommandLine;
 
@@ -66,5 +68,20 @@ public class ServeCommand implements Runnable {
       return OptionalInt.empty();
     }
     return OptionalInt.of(command.port);
+  }
+
+  /**
+   * Explain on stderr why the server could not start, when the user can fix it.
+   * <p>
+   * Quarkus logs startup failures, but in this application logs go only to a
+   * file, so a busy port would otherwise exit silently.
+   *
+   * @param failure why the application stopped, or null on a normal exit
+   */
+  public static void reportStartupFailure(Throwable failure) {
+    if (failure != null && ExceptionUtil.getRootCause(failure) instanceof QuarkusBindException bind) {
+      System.err.println("Error: port " + bind.getPort() + " is already in use on " + bind.getHost() + ". "
+          + "Choose another port with: " + NAME + " --port <port>");
+    }
   }
 }

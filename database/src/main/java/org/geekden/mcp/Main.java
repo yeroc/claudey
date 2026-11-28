@@ -1,6 +1,7 @@
 package org.geekden.mcp;
 
 import io.quarkiverse.mcp.server.stdio.runtime.StdioMcpMessageHandler;
+import io.quarkus.runtime.ApplicationLifecycleManager;
 import io.quarkus.runtime.Quarkus;
 import io.quarkus.runtime.QuarkusApplication;
 import io.quarkus.runtime.annotations.QuarkusMain;
@@ -11,6 +12,8 @@ import org.geekden.mcp.cli.QueryCommand;
 import org.geekden.mcp.cli.ServeCommand;
 import org.jboss.logging.Logger;
 import picocli.CommandLine;
+
+import java.util.function.BiConsumer;
 
 /**
  * MCP Database Server
@@ -56,6 +59,12 @@ public class Main implements Runnable, QuarkusApplication {
     ServeCommand.listenPort(args).ifPresent(port -> {
       System.setProperty("quarkus.http.host-enabled", "true");
       System.setProperty("quarkus.http.port", String.valueOf(port));
+
+      BiConsumer<Integer, Throwable> quarkusExit = ApplicationLifecycleManager.getDefaultExitCodeHandler();
+      ApplicationLifecycleManager.setDefaultExitCodeHandler((exitCode, failure) -> {
+        ServeCommand.reportStartupFailure(failure);
+        quarkusExit.accept(exitCode, failure);
+      });
     });
     Quarkus.run(Main.class, args);
   }

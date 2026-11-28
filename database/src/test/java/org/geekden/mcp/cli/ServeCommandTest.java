@@ -1,11 +1,14 @@
 package org.geekden.mcp.cli;
 
+import io.quarkus.runtime.QuarkusBindException;
 import org.junit.jupiter.api.Test;
 
+import java.net.BindException;
 import java.util.OptionalInt;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static uk.org.webcompere.systemstubs.SystemStubs.tapSystemErr;
 
 /**
  * Tests for the launch decision made before Quarkus starts: whether the
@@ -56,5 +59,35 @@ class ServeCommandTest {
         ServeCommand.listenPort("serve", "--port", "abc"), is(OptionalInt.empty()));
     assertThat("Unknown option should not enable the HTTP listener",
         ServeCommand.listenPort("serve", "--bogus"), is(OptionalInt.empty()));
+  }
+
+  // Tests for reporting a startup failure
+
+  @Test
+  void testPortInUseIsReportedWithRemedy() throws Exception {
+    // Quarkus wraps the listener's BindException like this when the port is taken
+    Throwable failure = new RuntimeException("Unable to start HTTP server",
+        new QuarkusBindException("127.0.0.1", 7432, new BindException("Address already in use")));
+
+    String stderr = tapSystemErr(() -> ServeCommand.reportStartupFailure(failure));
+
+    assertThat("Should name the port and suggest --port",
+        stderr, is("Error: port 7432 is already in use on 127.0.0.1. "
+            + "Choose another port with: serve --port <port>" + System.lineSeparator()));
+  }
+
+  @Test
+  void testOtherFailuresAreLeftToQuarkus() throws Exception {
+    String stderr = tapSystemErr(() ->
+        ServeCommand.reportStartupFailure(new IllegalStateException("boom")));
+
+    assertThat("Should not add anything for other failures", stderr, is(emptyString()));
+  }
+
+  @Test
+  void testNormalExitIsSilent() throws Exception {
+    String stderr = tapSystemErr(() -> ServeCommand.reportStartupFailure(null));
+
+    assertThat("Should not print anything without a failure", stderr, is(emptyString()));
   }
 }
