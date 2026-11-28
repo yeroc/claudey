@@ -34,7 +34,7 @@ public record DatabaseCredentials(String url, String username, String password) 
   }
 
   /**
-   * Hide the password so credentials can be logged or used as a pool key safely.
+   * Hide the password so credentials can be logged safely.
    */
   @Override
   public String toString() {

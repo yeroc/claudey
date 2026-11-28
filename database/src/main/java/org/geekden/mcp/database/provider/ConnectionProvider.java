@@ -16,9 +16,15 @@ import org.geekden.mcp.database.auth.AccessTokenIdentityProvider;
 import org.geekden.mcp.database.auth.DatabaseCredentials;
 import org.jboss.logging.Logger;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -74,7 +80,8 @@ public class ConnectionProvider {
 
   private HikariDataSource dataSource;
 
-  private final Map<DatabaseCredentials, HikariDataSource> requestDataSources = new ConcurrentHashMap<>();
+  /** Pools for HTTP requests, keyed by {@link #poolKey} so the map holds no plaintext passwords. */
+  private final Map<String, HikariDataSource> requestDataSources = new ConcurrentHashMap<>();
 
   /**
    * Sanitize JDBC URL for logging by removing embedded credentials.
@@ -118,11 +125,37 @@ public class ConnectionProvider {
   private HikariDataSource requestDataSource() throws SQLException {
     DatabaseCredentials credentials = AccessTokenIdentityProvider.credentialsOf(identity.get())
         .orElseThrow(() -> new SQLException("No database credentials on this request"));
-    return requestDataSources.computeIfAbsent(credentials, c -> createDataSource(
-        c.url(),
-        Optional.of(c.username()).filter(name -> !name.isEmpty()),
-        Optional.of(c.password()),
+    return dataSourceFor(credentials);
+  }
+
+  /**
+   * Pool for the given credentials, shared by every request that carries them.
+   */
+  HikariDataSource dataSourceFor(DatabaseCredentials credentials) {
+    return requestDataSources.computeIfAbsent(poolKey(credentials), key -> createDataSource(
+        credentials.url(),
+        Optional.of(credentials.username()).filter(name -> !name.isEmpty()),
+        Optional.of(credentials.password()),
         poolName + "-" + (requestDataSources.size() + 1)));
+  }
+
+  /**
+   * SHA-256 hex digest identifying a set of credentials. Each part is prefixed
+   * with its length, so ("ab", "c") and ("a", "bc") give different keys.
+   */
+  static String poolKey(DatabaseCredentials credentials) {
+    MessageDigest digest;
+    try {
+      digest = MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is unavailable", e);
+    }
+    for (String part : List.of(credentials.url(), credentials.username(), credentials.password())) {
+      byte[] bytes = part.getBytes(StandardCharsets.UTF_8);
+      digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+      digest.update(bytes);
+    }
+    return HexFormat.of().formatHex(digest.digest());
   }
 
   private HikariDataSource createDataSource(String url, Optional<String> username, Optional<String> password,
