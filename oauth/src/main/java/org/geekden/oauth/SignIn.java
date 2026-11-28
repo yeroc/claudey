@@ -15,10 +15,10 @@ import io.vertx.ext.web.RoutingContext;
 public interface SignIn {
 
   /**
-   * Asks the user to sign in, carrying the client's sealed authorization request along. Called on
-   * the event loop, so it must not block.
+   * Asks the user to sign in, carrying the client's authorization request along, sealed. Called
+   * on the event loop, so it must not block.
    */
-  void begin(RoutingContext context, String request) throws Exception;
+  void begin(RoutingContext context, AuthorizationRequest request) throws Exception;
 
   /**
    * Renews a grant from the credential its refresh token carries, throwing if that credential is

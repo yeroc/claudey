@@ -3,6 +3,7 @@ package org.geekden.mcp.database.auth;
 import io.vertx.core.Handler;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.ext.web.RoutingContext;
+import org.geekden.oauth.AuthorizationRequest;
 import org.geekden.oauth.AuthorizationServer;
 import org.geekden.oauth.Grant;
 import org.geekden.oauth.Seal;
@@ -38,7 +39,7 @@ final class JdbcSignIn implements SignIn {
   private static final String PASSWORD = "password";
 
   @Override
-  public void begin(RoutingContext context, String request) {
+  public void begin(RoutingContext context, AuthorizationRequest request) {
     page(context, 200, request, new DatabaseCredentials("", "", ""), null);
   }
 
@@ -54,10 +55,9 @@ final class JdbcSignIn implements SignIn {
    */
   Handler<RoutingContext> submit(AuthorizationServer server) {
     return context -> {
-      String state = form(context, REQUEST);
-      Map<String, Object> request;
+      AuthorizationRequest request;
       try {
-        request = server.request(state);
+        request = server.request(form(context, REQUEST));
       } catch (Seal.InvalidSealException e) {
         message(context, 400, "This sign-in has expired. Start again from the app that sent you here.");
         return;
@@ -66,7 +66,7 @@ final class JdbcSignIn implements SignIn {
       DatabaseCredentials entered = new DatabaseCredentials(
           form(context, URL).trim(), form(context, USERNAME), form(context, PASSWORD));
       if (entered.url().isEmpty()) {
-        page(context, 400, state, entered, "Enter the JDBC URL of the database.");
+        page(context, 400, request, entered, "Enter the JDBC URL of the database.");
         return;
       }
 
@@ -74,7 +74,7 @@ final class JdbcSignIn implements SignIn {
         LOG.infof("Database sign-in accepted for user '%s'", entered.username());
       } catch (SQLException e) {
         LOG.infof("Database sign-in refused for user '%s': %s", entered.username(), e.getMessage());
-        page(context, 400, state, entered, "Could not connect to the database: " + e.getMessage());
+        page(context, 400, request, entered, "Could not connect to the database: " + e.getMessage());
         return;
       }
       server.complete(context, request, grant(entered));
@@ -101,13 +101,16 @@ final class JdbcSignIn implements SignIn {
     return Objects.requireNonNullElse(context.request().getFormAttribute(name), "");
   }
 
-  /** The sign-in form, keeping what was entered except the password. */
-  private static void page(RoutingContext context, int status, String request, DatabaseCredentials entered,
-      String problem) {
+  /**
+   * The sign-in form, naming the client asking and where the user will be
+   * returned, and keeping what was entered except the password.
+   */
+  private static void page(RoutingContext context, int status, AuthorizationRequest request,
+      DatabaseCredentials entered, String problem) {
     String body = """
         <form method="post">
-          <p>An app is asking to run SQL on a database of your choice. It will be able to do \
-        anything the database account you enter here can do.</p>
+          <p>%s is requesting access to a database. After signing in you will be returned to %s.</p>
+          <p>It will be able to do anything the database account you enter here can do.</p>
           %s
           <input type="hidden" name="request" value="%s">
           <label>JDBC URL
@@ -122,8 +125,10 @@ final class JdbcSignIn implements SignIn {
           </label>
           <button type="submit">Connect</button>
         </form>""".formatted(
+            escape(request.clientName().orElse("An MCP client")),
+            escape(request.redirectTarget()),
             problem == null ? "" : "<p class=\"problem\">" + escape(problem) + "</p>",
-            escape(request),
+            escape(request.sealed()),
             escape(entered.url()),
             escape(entered.username()));
     respond(context, status, body);

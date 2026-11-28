@@ -28,7 +28,7 @@ public final class AuthorizationServer {
 
   private static final System.Logger LOG = System.getLogger(AuthorizationServer.class.getName());
 
-  private static final String REDIRECT_URI = "redirect_uri";
+  private static final String REDIRECT_URI = AuthorizationRequest.REDIRECT_URI;
   private static final String CODE_CHALLENGE = "code_challenge";
   private static final String CLIENT_STATE = "client_state";
   private static final String ACCESS = "access";
@@ -153,10 +153,13 @@ public final class AuthorizationServer {
     state.put(REDIRECT_URI, redirectUri);
     state.put(CODE_CHALLENGE, codeChallenge);
     state.put(CLIENT_STATE, Optional.ofNullable(query(context, "state")).orElse(""));
+    if (registration.clientName() != null) {
+      state.put(AuthorizationRequest.CLIENT_NAME, registration.clientName());
+    }
 
     try {
-      signIn.begin(context, seal.seal(resourcePath, Seal.Use.AUTHORIZATION_REQUEST, state,
-          AUTHORIZATION_REQUEST_SECONDS));
+      signIn.begin(context, new AuthorizationRequest(seal.seal(resourcePath,
+          Seal.Use.AUTHORIZATION_REQUEST, state, AUTHORIZATION_REQUEST_SECONDS), state));
     } catch (Exception e) {
       context.fail(e);
     }
@@ -255,19 +258,20 @@ public final class AuthorizationServer {
    *
    * @throws Seal.InvalidSealException if this server did not seal it as a request, or it expired
    */
-  public Map<String, Object> request(String state) {
-    return seal.unseal(state == null ? "" : state, resourcePath, Seal.Use.AUTHORIZATION_REQUEST);
+  public AuthorizationRequest request(String state) {
+    return new AuthorizationRequest(state, seal.unseal(state == null ? "" : state, resourcePath,
+        Seal.Use.AUTHORIZATION_REQUEST));
   }
 
   /** Sends the client back with an authorization code standing for what the sign-in granted. */
-  public void complete(RoutingContext context, Map<String, Object> request, Grant grant) {
-    String redirectUri = String.valueOf(request.get(REDIRECT_URI));
+  public void complete(RoutingContext context, AuthorizationRequest request, Grant grant) {
+    String redirectUri = request.redirectUri();
 
     Map<String, Object> granted = new LinkedHashMap<>();
     granted.put(ACCESS, grant.access());
     granted.put(REFRESH, grant.refresh());
     granted.put(EXPIRES_IN, grant.expiresIn());
-    granted.put(CODE_CHALLENGE, request.get(CODE_CHALLENGE));
+    granted.put(CODE_CHALLENGE, request.content().get(CODE_CHALLENGE));
     granted.put(REDIRECT_URI, redirectUri);
     String code = seal.seal(resourcePath, Seal.Use.AUTHORIZATION_CODE, granted,
         AUTHORIZATION_CODE_SECONDS);
@@ -277,7 +281,7 @@ public final class AuthorizationServer {
         .setStatusCode(302)
         .putHeader(HttpHeaders.LOCATION, redirectUri + separator
             + "code=" + encode(code)
-            + "&state=" + encode(String.valueOf(request.get(CLIENT_STATE))))
+            + "&state=" + encode(String.valueOf(request.content().get(CLIENT_STATE))))
         .end();
   }
 

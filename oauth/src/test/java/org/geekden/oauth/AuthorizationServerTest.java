@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -229,6 +230,49 @@ class AuthorizationServerTest {
   }
 
   @Test
+  void tellsTheSignInWhichClientIsAskingAndWhereItWillReturn() throws Exception {
+    AuthorizationRequest request = requestFor("Test Client", REDIRECT_URI);
+
+    assertThat("Should name the client", request.clientName(), is(Optional.of("Test Client")));
+    assertThat("Should name where the user returns to",
+        request.redirectTarget(), is("http://127.0.0.1:33418"));
+  }
+
+  @Test
+  void tellsTheSignInAnUnnamedClientHasNoName() throws Exception {
+    assertThat("Should name no client",
+        requestFor(null, REDIRECT_URI).clientName(), is(Optional.empty()));
+  }
+
+  @Test
+  void namesTheRedirectTargetByItsHostAloneWhenItHasUserInformation() throws Exception {
+    assertThat("Should name the host the user returns to, not what precedes it",
+        requestFor(null, "http://trusted.example@127.0.0.1:33418/callback").redirectTarget(),
+        is("http://127.0.0.1:33418"));
+  }
+
+  @Test
+  void namesTheRedirectTargetWithoutAPortWhenItHasNone() throws Exception {
+    assertThat("Should name the scheme and host",
+        requestFor(null, "https://client.example/callback?session=7").redirectTarget(),
+        is("https://client.example"));
+  }
+
+  @Test
+  void namesTheWholeRedirectUriWhenItHasNoHost() throws Exception {
+    assertThat("Should name the redirect URI itself",
+        requestFor(null, "com.example.app:/callback").redirectTarget(),
+        is("com.example.app:/callback"));
+  }
+
+  @Test
+  void namesTheWholeRedirectUriWhenItIsNotAUri() throws Exception {
+    assertThat("Should name the redirect URI itself",
+        requestFor(null, "http://127.0.0.1:33418/call back").redirectTarget(),
+        is("http://127.0.0.1:33418/call back"));
+  }
+
+  @Test
   void refusesAnAuthorizationWithoutAClientId() throws Exception {
     assertError(server.get("/mcp/authorize?redirect_uri=" + LocalServer.encode(REDIRECT_URI)
         + "&code_challenge=" + CHALLENGE + "&code_challenge_method=S256"),
@@ -432,6 +476,23 @@ class AuthorizationServerTest {
         .put("redirect_uris", JsonArray.of(REDIRECT_URI, REDIRECT_URI + "?session=7"))
         .encode());
     return new JsonObject(response.body()).getString("client_id");
+  }
+
+  /**
+   * Registers a client under the name, if any, and recovers the request its authorization hands
+   * the sign-in.
+   */
+  private AuthorizationRequest requestFor(String clientName, String redirectUri)
+      throws Exception {
+    JsonObject metadata = new JsonObject().put("redirect_uris", JsonArray.of(redirectUri));
+    if (clientName != null) {
+      metadata.put("client_name", clientName);
+    }
+    String clientId = new JsonObject(server.postJson("/mcp/register", metadata.encode()).body())
+        .getString("client_id");
+    HttpResponse<String> form = server.get(authorizeQuery(clientId, redirectUri, CHALLENGE,
+        "S256", CLIENT_STATE));
+    return authorization.request(sealedRequestIn(form));
   }
 
   private static String clientIdOf(String registration) {

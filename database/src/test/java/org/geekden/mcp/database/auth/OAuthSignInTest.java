@@ -168,6 +168,8 @@ class OAuthSignInTest {
         refused.headers().firstValue("Location").isPresent(), is(false));
     assertThat("Should show the form again, carrying the request along",
         refused.body(), containsString("name=\"request\" value=\"" + request + "\""));
+    assertThat("Should still name the requesting client",
+        refused.body(), containsString("OAuthSignInTest is requesting access to a database."));
     assertThat("Should explain that the database could not be opened",
         refused.body(), containsString("Could not connect to the database"));
     assertThat("Should keep the JDBC URL entered, escaped",
@@ -192,6 +194,38 @@ class OAuthSignInTest {
         refused.body(), containsString("Enter the JDBC URL of the database."));
     assertThat("Should show the form again, carrying the request along",
         refused.body(), containsString("name=\"request\" value=\"" + request + "\""));
+  }
+
+  @Test
+  void testSignInFormNamesTheRequestingClientAndWhereTheUserReturns() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+
+    String form = signInForm(server, register(server));
+
+    assertThat("Should name the client and where the user is returned to", form, containsString(
+        "OAuthSignInTest is requesting access to a database. After signing in you will be "
+            + "returned to http://127.0.0.1:33418."));
+  }
+
+  @Test
+  void testSignInFormCallsAnUnnamedClientAnMcpClient() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+
+    String form = signInForm(server, register(server, null));
+
+    assertThat("Should describe the client generically", form,
+        containsString("An MCP client is requesting access to a database."));
+  }
+
+  @Test
+  void testSignInFormEscapesTheClientName() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+
+    String form = signInForm(server, register(server, "<b onclick=\"steal()\">Bank</b>"));
+
+    assertThat("Should show the client name as text", form, containsString(
+        "&lt;b onclick=&quot;steal()&quot;&gt;Bank&lt;/b&gt; is requesting access to a database."));
+    assertThat("Should not render the client name as markup", form, not(containsString("<b ")));
   }
 
   @Test
@@ -294,17 +328,30 @@ class OAuthSignInTest {
   }
 
   private String register(JsonObject server) throws Exception {
+    return register(server, "OAuthSignInTest");
+  }
+
+  /** Registers a client under the name, or unnamed when it is null. */
+  private String register(JsonObject server, String clientName) throws Exception {
+    JsonObject metadata = new JsonObject().put("redirect_uris", JsonArray.of(REDIRECT_URI));
+    if (clientName != null) {
+      metadata.put("client_name", clientName);
+    }
     HttpResponse<String> registered = post(URI.create(server.getString("registration_endpoint")),
-        "application/json", new JsonObject()
-            .put("client_name", "OAuthSignInTest")
-            .put("redirect_uris", JsonArray.of(REDIRECT_URI))
-            .encode());
+        "application/json", metadata.encode());
     assertThat("Registration should succeed: " + registered.body(), registered.statusCode(), is(201));
     return new JsonObject(registered.body()).getString("client_id");
   }
 
   /** Opens the authorization endpoint and reads the sealed request off the sign-in form. */
   private String sealedRequest(JsonObject server, String clientId) throws Exception {
+    Matcher request = SEALED_REQUEST.matcher(signInForm(server, clientId));
+    assertThat("Form should carry the sealed request", request.find(), is(true));
+    return request.group(1);
+  }
+
+  /** Opens the authorization endpoint, returning the sign-in form shown. */
+  private String signInForm(JsonObject server, String clientId) throws Exception {
     Map<String, String> query = new LinkedHashMap<>();
     query.put("response_type", "code");
     query.put("client_id", clientId);
@@ -321,10 +368,7 @@ class OAuthSignInTest {
         form.headers().firstValue("Content-Type").orElse(""), startsWith("text/html"));
     assertThat("Should ask for the JDBC URL, username and password", form.body(), allOf(
         containsString("name=\"url\""), containsString("name=\"username\""), containsString("name=\"password\"")));
-
-    Matcher request = SEALED_REQUEST.matcher(form.body());
-    assertThat("Form should carry the sealed request", request.find(), is(true));
-    return request.group(1);
+    return form.body();
   }
 
   private static JsonObject initializeRequest() {

@@ -18,14 +18,14 @@ final class FormSignIn implements SignIn {
   static final long ACCESS_SECONDS = 3600;
 
   @Override
-  public void begin(RoutingContext context, String request) {
+  public void begin(RoutingContext context, AuthorizationRequest request) {
     context.response()
         .putHeader(HttpHeaders.CONTENT_TYPE, "text/html; charset=UTF-8")
         .end("""
             <form method="post">
               <input type="hidden" name="request" value="%s">
               <input type="text" name="user">
-            </form>""".formatted(request));
+            </form>""".formatted(request.sealed()));
   }
 
   @Override
@@ -40,7 +40,7 @@ final class FormSignIn implements SignIn {
   /** Completes the authorization for the user named on the submitted form. */
   Handler<RoutingContext> submit(AuthorizationServer server) {
     return context -> {
-      Map<String, Object> request;
+      AuthorizationRequest request;
       try {
         request = server.request(context.request().getFormAttribute(REQUEST));
       } catch (Seal.InvalidSealException e) {
