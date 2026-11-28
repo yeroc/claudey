@@ -143,6 +143,8 @@ public class ConnectionProvider {
 
     // Configure pool settings
     config.setMaximumPoolSize(maximumPoolSize);
+    // Most sessions never query, so idle connections close after idleTimeout rather than staying open
+    config.setMinimumIdle(0);
     config.setPoolName(name);
 
     HikariDataSource created = new HikariDataSource(config);
