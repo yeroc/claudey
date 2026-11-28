@@ -43,6 +43,8 @@
           <systemPropertyVariables>
             <!-- Tests only reach 127.0.0.1; the JDK resolver avoids Netty's native DNS lookup. -->
             <vertx.disableDnsResolver>true</vertx.disableDnsResolver>
+            <!-- Newer JDKs warn when Netty allocates memory through sun.misc.Unsafe. -->
+            <io.netty.noUnsafe>true</io.netty.noUnsafe>
           </systemPropertyVariables>
         </configuration>
       </plugin>
