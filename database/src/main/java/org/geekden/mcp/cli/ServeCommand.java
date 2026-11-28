@@ -34,9 +34,34 @@ public class ServeCommand implements Runnable {
   @CommandLine.Option(
     names = {"--port"},
     description = "Port to listen on (default: ${DEFAULT-VALUE})",
-    defaultValue = "7432"
+    defaultValue = "7432",
+    converter = TcpPort.class
   )
   int port;
+
+  /**
+   * Accepts only ports a client can connect to. Quarkus would treat 0 as
+   * "listen on a random port", which no client could find.
+   */
+  static class TcpPort implements CommandLine.ITypeConverter<Integer> {
+
+    private static final int MIN = 1;
+    private static final int MAX = 65535;
+
+    @Override
+    public Integer convert(String value) {
+      int port;
+      try {
+        port = Integer.parseInt(value);
+      } catch (NumberFormatException e) {
+        throw new CommandLine.TypeConversionException("'" + value + "' is not a port number");
+      }
+      if (port < MIN || port > MAX) {
+        throw new CommandLine.TypeConversionException(port + " is not between " + MIN + " and " + MAX);
+      }
+      return port;
+    }
+  }
 
   @Override
   public void run() {

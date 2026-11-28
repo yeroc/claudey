@@ -61,6 +61,25 @@ class ServeCommandTest {
         ServeCommand.listenPort("serve", "--bogus"), is(OptionalInt.empty()));
   }
 
+  @Test
+  void testPortOutsideTcpRangeDoesNotListen() {
+    // Quarkus would treat 0 as "pick a random port", which clients cannot find
+    assertThat("Port 0 should not enable the HTTP listener",
+        ServeCommand.listenPort("serve", "--port", "0"), is(OptionalInt.empty()));
+    assertThat("Negative port should not enable the HTTP listener",
+        ServeCommand.listenPort("serve", "--port", "-1"), is(OptionalInt.empty()));
+    assertThat("Port above 65535 should not enable the HTTP listener",
+        ServeCommand.listenPort("serve", "--port", "65536"), is(OptionalInt.empty()));
+  }
+
+  @Test
+  void testPortsAtTheEdgesOfTcpRangeListen() {
+    assertThat("Port 1 should be accepted",
+        ServeCommand.listenPort("serve", "--port", "1"), is(OptionalInt.of(1)));
+    assertThat("Port 65535 should be accepted",
+        ServeCommand.listenPort("serve", "--port", "65535"), is(OptionalInt.of(65535)));
+  }
+
   // Tests for reporting a startup failure
 
   @Test
