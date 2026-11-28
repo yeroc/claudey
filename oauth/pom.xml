@@ -35,4 +35,18 @@
     </dependency>
   </dependencies>
 
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <!-- Tests only reach 127.0.0.1; the JDK resolver avoids Netty's native DNS lookup. -->
+            <vertx.disableDnsResolver>true</vertx.disableDnsResolver>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
 </project>
