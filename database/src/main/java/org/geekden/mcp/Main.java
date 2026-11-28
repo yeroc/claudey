@@ -59,6 +59,10 @@ public class Main implements Runnable, QuarkusApplication {
     ServeCommand.listenPort(args).ifPresent(port -> {
       System.setProperty("quarkus.http.host-enabled", "true");
       System.setProperty("quarkus.http.port", String.valueOf(port));
+      // The stdio extension defaults the MCP connection idle timeout to never, since its
+      // single session lives as long as the process. HTTP sessions are abandoned by
+      // clients that go away, so restore the MCP extension's own default for them.
+      System.setProperty("quarkus.mcp.server.connection-idle-timeout", "30m");
 
       BiConsumer<Integer, Throwable> quarkusExit = ApplicationLifecycleManager.getDefaultExitCodeHandler();
       ApplicationLifecycleManager.setDefaultExitCodeHandler((exitCode, failure) -> {
