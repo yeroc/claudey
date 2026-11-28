@@ -111,7 +111,13 @@
           <version>${compiler-plugin.version}</version>
           <configuration>
             <compilerArgs>
-              <arg>-Xlint:all</arg>
+              <!--
+                classfile is excluded because it inspects dependencies' class files and warns
+                "Cannot find annotation method" for every annotation whose jar is optional and
+                absent at compile time (e.g. Vert.x @VertxGen/@GenIgnore, OSGi @Requirement,
+                SpotBugs @SuppressFBWarnings). Those warnings say nothing about our code.
+              -->
+              <arg>-Xlint:all,-classfile</arg>
               <arg>-parameters</arg>
             </compilerArgs>
           </configuration>
