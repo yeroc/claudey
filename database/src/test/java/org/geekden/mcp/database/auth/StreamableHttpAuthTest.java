@@ -8,7 +8,9 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import io.vertx.core.MultiMap;
+import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.geekden.oauth.Seal;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +27,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
 /**
- * MCP over Streamable HTTP with bearer tokens that carry database credentials.
+ * MCP over Streamable HTTP with sealed access tokens that carry database
+ * credentials.
  * <p>
  * Each request is authenticated on its own, so the token sent with a tool call
  * decides which database that call runs against.
@@ -51,6 +54,9 @@ class StreamableHttpAuthTest {
   @ConfigProperty(name = "quarkus.http.host")
   String httpHost;
 
+  @Inject
+  Seal seal;
+
   private static final String ALPHA_URL = "jdbc:sqlite:target/StreamableHttpAuthTest-alpha.db";
   private static final String BETA_URL = "jdbc:sqlite:target/StreamableHttpAuthTest-beta.db";
 
@@ -72,8 +78,13 @@ class StreamableHttpAuthTest {
     }
   }
 
-  private static String tokenFor(String url) {
-    return CredentialToken.encode(new DatabaseCredentials(url, "", ""));
+  private String tokenFor(String url) {
+    return seal.seal("/mcp", Seal.Use.ACCESS_TOKEN, credentialsFor(url), 3600);
+  }
+
+  /** The credential a database sign-in grants: what access tokens carry. */
+  private static Map<String, Object> credentialsFor(String url) {
+    return Map.of("url", url, "username", "", "password", "");
   }
 
   @Test
@@ -93,7 +104,7 @@ class StreamableHttpAuthTest {
         contains(allOf(
             startsWith("Bearer "),
             containsString("resource_metadata=\""),
-            endsWith("/.well-known/oauth-protected-resource\""))));
+            endsWith("/.well-known/oauth-protected-resource/mcp\""))));
   }
 
   @Test
@@ -109,9 +120,27 @@ class StreamableHttpAuthTest {
         client.isConnected(), is(false));
     assertThat("Invalid token should be rejected with HTTP 401",
         failure.get().statusCode(), is(401));
-    assertThat("Invalid token should be challenged the same way",
+    assertThat("Invalid token should be challenged and reported invalid",
         wwwAuthenticate(failure.get()),
-        contains(containsString("resource_metadata=\"")));
+        contains(allOf(
+            containsString("resource_metadata=\""),
+            endsWith(", error=\"invalid_token\""))));
+  }
+
+  @Test
+  void testTokenSealedForAnotherUseIsChallenged() {
+    // A refresh token carries the same credentials, but must not be accepted as an access token
+    AtomicReference<ConnectFailureResponse> failure = new AtomicReference<>();
+    McpStreamableTestClient client = McpAssured.newStreamableClient()
+        .setBearerToken(seal.seal("/mcp", Seal.Use.REFRESH_TOKEN, credentialsFor(ALPHA_URL), 3600))
+        .setExpectConnectFailure(failure::set)
+        .build()
+        .connect();
+
+    assertThat("Client should not connect with a refresh token",
+        client.isConnected(), is(false));
+    assertThat("Refresh token should be rejected with HTTP 401",
+        failure.get().statusCode(), is(401));
   }
 
   @Test

@@ -9,20 +9,26 @@ import io.quarkus.security.runtime.QuarkusPrincipal;
 import io.quarkus.security.runtime.QuarkusSecurityIdentity;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.geekden.oauth.Seal;
 
 import java.util.Optional;
 
 /**
- * Turns a bearer token into a {@link SecurityIdentity} carrying the
- * {@link DatabaseCredentials} the token holds.
+ * Turns an access token issued by this server's authorization server (see
+ * {@link AuthorizationRoutes}) into a {@link SecurityIdentity} carrying the
+ * {@link DatabaseCredentials} sealed inside it.
  * <p>
  * Tool calls read the credentials back from the identity of the HTTP request
  * that made the call (see {@link #credentialsOf(SecurityIdentity)}).
  */
 @ApplicationScoped
-public class CredentialTokenIdentityProvider implements IdentityProvider<TokenAuthenticationRequest> {
+public class AccessTokenIdentityProvider implements IdentityProvider<TokenAuthenticationRequest> {
 
   private static final String CREDENTIALS_ATTRIBUTE = DatabaseCredentials.class.getName();
+
+  @Inject
+  Seal seal;
 
   @Override
   public Class<TokenAuthenticationRequest> getRequestType() {
@@ -31,14 +37,17 @@ public class CredentialTokenIdentityProvider implements IdentityProvider<TokenAu
 
   @Override
   public Uni<SecurityIdentity> authenticate(TokenAuthenticationRequest request, AuthenticationRequestContext context) {
-    Optional<DatabaseCredentials> credentials = CredentialToken.decode(request.getToken().getToken());
-    if (credentials.isEmpty()) {
-      return Uni.createFrom().failure(new AuthenticationFailedException("Invalid bearer token"));
+    DatabaseCredentials credentials;
+    try {
+      credentials = DatabaseCredentials.from(seal.unseal(request.getToken().getToken(),
+          AuthorizationRoutes.RESOURCE_PATH, Seal.Use.ACCESS_TOKEN));
+    } catch (Seal.InvalidSealException e) {
+      return Uni.createFrom().failure(new AuthenticationFailedException(e.getMessage()));
     }
 
     return Uni.createFrom().item(QuarkusSecurityIdentity.builder()
-        .setPrincipal(new QuarkusPrincipal(credentials.get().username()))
-        .addAttribute(CREDENTIALS_ATTRIBUTE, credentials.get())
+        .setPrincipal(new QuarkusPrincipal(credentials.username()))
+        .addAttribute(CREDENTIALS_ATTRIBUTE, credentials)
         .build());
   }
 

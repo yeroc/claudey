@@ -17,6 +17,10 @@
       <artifactId>HikariCP</artifactId>
     </dependency>
     <dependency>
+      <groupId>org.geekden</groupId>
+      <artifactId>mcp-oauth</artifactId>
+    </dependency>
+    <dependency>
       <groupId>io.quarkiverse.mcp</groupId>
       <artifactId>quarkus-mcp-server-http</artifactId>
     </dependency>
@@ -103,6 +107,10 @@
             <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
             <maven.home>${maven.home}</maven.home>
           </systemPropertyVariables>
+          <environmentVariables>
+            <!-- A fixed key, so tests do not log Seal's warning that it generated one -->
+            <MCP_SEAL_KEY>pmEPOyp2fqyDhxu7539F3r//MnpwJXaP0+Y1L+NdcYo=</MCP_SEAL_KEY>
+          </environmentVariables>
         </configuration>
       </plugin>
     </plugins>

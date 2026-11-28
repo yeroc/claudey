@@ -1,0 +1,376 @@
+package org.geekden.mcp.database.auth;
+
+import io.quarkiverse.mcp.server.ToolResponse;
+import io.quarkiverse.mcp.server.test.McpAssured;
+import io.quarkiverse.mcp.server.test.McpAssured.McpStreamableTestClient;
+import io.quarkus.test.common.http.TestHTTPResource;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+
+/**
+ * The OAuth flow an MCP client such as Claude Code follows against the
+ * {@code serve} endpoint, over real HTTP: discovery from the 401 challenge,
+ * client registration, sign-in on the database form, code exchange, and tool
+ * calls with the access token issued.
+ */
+@QuarkusTest
+@TestProfile(OAuthSignInTest.Profile.class)
+class OAuthSignInTest {
+
+  /**
+   * Runs as the {@code serve} subcommand would: HTTP listener on and no
+   * database configured through the environment.
+   */
+  public static class Profile implements QuarkusTestProfile {
+    @Override
+    public Map<String, String> getConfigOverrides() {
+      return Map.of(
+          "quarkus.http.host-enabled", "true",
+          "db.jdbc.url", ""
+      );
+    }
+  }
+
+  private static final String DATABASE_FILE = "target/OAuthSignInTest.db";
+  private static final String DATABASE_URL = "jdbc:sqlite:" + DATABASE_FILE;
+  private static final String REDIRECT_URI = "http://127.0.0.1:33418/callback";
+  private static final String CLIENT_STATE = "client-state";
+  /** The example of RFC 7636, Appendix B. */
+  private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+  private static final String CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+  private static final Pattern SEALED_REQUEST =
+      Pattern.compile("name=\"request\" value=\"([^\"]+)\"");
+  private static final Pattern RESOURCE_METADATA =
+      Pattern.compile("resource_metadata=\"([^\"]+)\"");
+
+  private static final HttpClient HTTP = HttpClient.newBuilder()
+      .followRedirects(HttpClient.Redirect.NEVER)
+      .build();
+
+  @TestHTTPResource("/")
+  URI base;
+
+  @BeforeAll
+  static void createDatabase() throws Exception {
+    // DriverManager discovers drivers once per JVM, in whichever Quarkus test
+    // classloader came first; register this application's copy of the driver
+    Class.forName("org.sqlite.JDBC");
+    Files.deleteIfExists(Path.of(DATABASE_FILE));
+    try (Connection conn = DriverManager.getConnection(DATABASE_URL);
+         Statement stmt = conn.createStatement()) {
+      stmt.execute("CREATE TABLE owner (name TEXT)");
+      stmt.execute("INSERT INTO owner VALUES ('alpha')");
+    }
+  }
+
+  @AfterAll
+  static void closeClient() {
+    HTTP.close();
+  }
+
+  @Test
+  void testClientDiscoversSignsInAndCallsTools() throws Exception {
+    // An MCP request without a token is challenged with the resource metadata
+    HttpResponse<String> challenged = post(base.resolve("mcp"), "application/json",
+        initializeRequest().encode());
+    assertThat("Request without a token should be refused", challenged.statusCode(), is(401));
+    String challenge = challenged.headers().firstValue("WWW-Authenticate").orElse("");
+    Matcher resourceMetadata = RESOURCE_METADATA.matcher(challenge);
+    assertThat("Challenge should name the resource metadata: " + challenge,
+        resourceMetadata.find(), is(true));
+    assertThat("Challenge should not report a token error when none was sent",
+        challenge, not(containsString("error=")));
+
+    // The resource metadata names the authorization server
+    URI resourceMetadataUri = URI.create(resourceMetadata.group(1));
+    assertThat("Resource metadata should be served on this server, suffixed by the resource path",
+        resourceMetadataUri, is(base.resolve(".well-known/oauth-protected-resource/mcp")));
+    JsonObject resource = getJson(resourceMetadataUri);
+    assertThat("Should describe the MCP endpoint",
+        resource.getString("resource"), is(base.resolve("mcp").toString()));
+    String issuer = resource.getJsonArray("authorization_servers").getString(0);
+    assertThat("Should name this server's authorization server",
+        issuer, is(base.resolve("mcp").toString()));
+
+    // RFC 8414: the issuer's metadata lives at the well-known path suffixed by the issuer's path
+    URI issuerUri = URI.create(issuer);
+    JsonObject server = getJson(issuerUri.resolve(
+        "/.well-known/oauth-authorization-server" + issuerUri.getPath()));
+    assertThat("Authorization server should name itself as issuer",
+        server.getString("issuer"), is(issuer));
+
+    // Register, sign in on the form, and exchange the code
+    JsonObject tokens = signIn(server);
+    assertThat("Should issue a bearer token", tokens.getString("token_type"), is("Bearer"));
+    assertThat("Access token should last an hour", tokens.getLong("expires_in"), is(3600L));
+    assertThat("Should issue a refresh token", tokens.getString("refresh_token"), not(emptyOrNullString()));
+
+    assertOwnerQueryReturnsAlpha(tokens.getString("access_token"));
+  }
+
+  @Test
+  void testRefreshTokenIssuesWorkingAccessToken() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    JsonObject tokens = signIn(server);
+
+    HttpResponse<String> refreshed = postForm(URI.create(server.getString("token_endpoint")), Map.of(
+        "grant_type", "refresh_token",
+        "refresh_token", tokens.getString("refresh_token")));
+
+    assertThat("Refresh should succeed: " + refreshed.body(), refreshed.statusCode(), is(200));
+    String accessToken = new JsonObject(refreshed.body()).getString("access_token");
+    assertThat("Should issue a fresh access token",
+        accessToken, allOf(not(emptyOrNullString()), not(tokens.getString("access_token"))));
+    assertOwnerQueryReturnsAlpha(accessToken);
+  }
+
+  @Test
+  void testDatabaseThatCannotBeOpenedShowsFormAgainWithError() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    String request = sealedRequest(server, register(server));
+    String unreachableUrl = "jdbc:sqlite:target/no-such-directory/<owner>.db";
+
+    HttpResponse<String> refused = postForm(URI.create(server.getString("authorization_endpoint")), Map.of(
+        "request", request,
+        "url", unreachableUrl,
+        "username", "someone",
+        "password", "secret-password"));
+
+    assertThat("Should refuse the sign-in", refused.statusCode(), is(400));
+    assertThat("Should not redirect to the client",
+        refused.headers().firstValue("Location").isPresent(), is(false));
+    assertThat("Should show the form again, carrying the request along",
+        refused.body(), containsString("name=\"request\" value=\"" + request + "\""));
+    assertThat("Should explain that the database could not be opened",
+        refused.body(), containsString("Could not connect to the database"));
+    assertThat("Should keep the JDBC URL entered, escaped",
+        refused.body(), containsString("value=\"jdbc:sqlite:target/no-such-directory/&lt;owner&gt;.db\""));
+    assertThat("Should keep the username entered",
+        refused.body(), containsString("value=\"someone\""));
+    assertThat("Should never send the password back",
+        refused.body(), not(containsString("secret-password")));
+  }
+
+  @Test
+  void testSignInWithoutJdbcUrlShowsFormAgainWithError() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    String request = sealedRequest(server, register(server));
+
+    HttpResponse<String> refused = postForm(URI.create(server.getString("authorization_endpoint")), Map.of(
+        "request", request,
+        "url", " "));
+
+    assertThat("Should refuse the sign-in", refused.statusCode(), is(400));
+    assertThat("Should ask for the JDBC URL",
+        refused.body(), containsString("Enter the JDBC URL of the database."));
+    assertThat("Should show the form again, carrying the request along",
+        refused.body(), containsString("name=\"request\" value=\"" + request + "\""));
+  }
+
+  @Test
+  void testSignInWithForgedRequestIsRefused() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+
+    HttpResponse<String> refused = postForm(URI.create(server.getString("authorization_endpoint")), Map.of(
+        "request", "forged",
+        "url", DATABASE_URL));
+
+    assertThat("Should refuse the sign-in", refused.statusCode(), is(400));
+    assertThat("Should not redirect anywhere",
+        refused.headers().firstValue("Location").isPresent(), is(false));
+    assertThat("Should send the user back to the app",
+        refused.body(), containsString("This sign-in has expired. Start again from the app that sent you here."));
+  }
+
+  @Test
+  void testTamperedAccessTokenIsChallenged() throws Exception {
+    String accessToken = signIn(authorizationServerMetadata()).getString("access_token");
+    int middle = accessToken.length() / 2;
+    char replacement = accessToken.charAt(middle) == 'A' ? 'B' : 'A';
+    String tampered = accessToken.substring(0, middle) + replacement + accessToken.substring(middle + 1);
+
+    HttpResponse<String> refused = HTTP.send(HttpRequest.newBuilder(base.resolve("mcp"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .header("Authorization", "Bearer " + tampered)
+        .POST(HttpRequest.BodyPublishers.ofString(initializeRequest().encode()))
+        .build(), HttpResponse.BodyHandlers.ofString());
+
+    assertThat("Tampered token should be refused", refused.statusCode(), is(401));
+    assertThat("Challenge should report the token invalid and name the resource metadata",
+        refused.headers().firstValue("WWW-Authenticate").orElse(""),
+        is("Bearer resource_metadata=\"" + base.resolve(".well-known/oauth-protected-resource/mcp")
+            + "\", error=\"invalid_token\""));
+  }
+
+  @Test
+  void testResourceMetadataIsAlsoServedAtTheRootWellKnownPath() throws Exception {
+    // Clients that do not read resource_metadata from the challenge look here
+    JsonObject root = getJson(base.resolve(".well-known/oauth-protected-resource"));
+
+    assertThat("Should describe the MCP endpoint",
+        root.getString("resource"), is(base.resolve("mcp").toString()));
+    assertThat("Should name this server's authorization server",
+        root.getJsonArray("authorization_servers"), is(JsonArray.of(base.resolve("mcp").toString())));
+  }
+
+  private void assertOwnerQueryReturnsAlpha(String accessToken) {
+    McpStreamableTestClient client = McpAssured.newStreamableClient()
+        .setBearerToken(accessToken)
+        .build()
+        .connect();
+    try {
+      assertThat("Client should connect with the access token", client.isConnected(), is(true));
+      client.when()
+          .toolsCall("executeSql", Map.of("query", "SELECT name FROM owner"), (ToolResponse response) -> {
+            String text = response.firstContent().asText().text();
+            assertThat("Tool call should succeed: " + text, response.isError(), is(false));
+            assertThat("Query should run against the database signed in to", text, containsString("alpha"));
+          })
+          .thenAssertResults();
+    } finally {
+      client.disconnect();
+    }
+  }
+
+  private JsonObject authorizationServerMetadata() throws Exception {
+    return getJson(base.resolve(".well-known/oauth-authorization-server/mcp"));
+  }
+
+  /**
+   * Registers a client and signs in to the test database as a user would on
+   * the form, returning the token response.
+   */
+  private JsonObject signIn(JsonObject server) throws Exception {
+    String clientId = register(server);
+    String request = sealedRequest(server, clientId);
+
+    HttpResponse<String> signedIn = postForm(URI.create(server.getString("authorization_endpoint")), Map.of(
+        "request", request,
+        "url", DATABASE_URL,
+        "username", "",
+        "password", ""));
+    assertThat("Sign-in should redirect to the client: " + signedIn.body(), signedIn.statusCode(), is(302));
+    String location = signedIn.headers().firstValue("Location").orElse("");
+    assertThat("Should return to the client's redirect URI", location, startsWith(REDIRECT_URI + "?"));
+    Map<String, String> callback = queryParameters(URI.create(location));
+    assertThat("Should return the client's state", callback, hasEntry("state", CLIENT_STATE));
+
+    HttpResponse<String> exchanged = postForm(URI.create(server.getString("token_endpoint")), Map.of(
+        "grant_type", "authorization_code",
+        "code", callback.get("code"),
+        "code_verifier", VERIFIER,
+        "redirect_uri", REDIRECT_URI,
+        "client_id", clientId));
+    assertThat("Code exchange should succeed: " + exchanged.body(), exchanged.statusCode(), is(200));
+    return new JsonObject(exchanged.body());
+  }
+
+  private String register(JsonObject server) throws Exception {
+    HttpResponse<String> registered = post(URI.create(server.getString("registration_endpoint")),
+        "application/json", new JsonObject()
+            .put("client_name", "OAuthSignInTest")
+            .put("redirect_uris", JsonArray.of(REDIRECT_URI))
+            .encode());
+    assertThat("Registration should succeed: " + registered.body(), registered.statusCode(), is(201));
+    return new JsonObject(registered.body()).getString("client_id");
+  }
+
+  /** Opens the authorization endpoint and reads the sealed request off the sign-in form. */
+  private String sealedRequest(JsonObject server, String clientId) throws Exception {
+    Map<String, String> query = new LinkedHashMap<>();
+    query.put("response_type", "code");
+    query.put("client_id", clientId);
+    query.put("redirect_uri", REDIRECT_URI);
+    query.put("code_challenge", CHALLENGE);
+    query.put("code_challenge_method", "S256");
+    query.put("state", CLIENT_STATE);
+    URI authorize = URI.create(server.getString("authorization_endpoint") + "?" + formEncode(query));
+
+    HttpResponse<String> form = HTTP.send(HttpRequest.newBuilder(authorize).GET().build(),
+        HttpResponse.BodyHandlers.ofString());
+    assertThat("Should show the sign-in form: " + form.body(), form.statusCode(), is(200));
+    assertThat("Should be an HTML page",
+        form.headers().firstValue("Content-Type").orElse(""), startsWith("text/html"));
+    assertThat("Should ask for the JDBC URL, username and password", form.body(), allOf(
+        containsString("name=\"url\""), containsString("name=\"username\""), containsString("name=\"password\"")));
+
+    Matcher request = SEALED_REQUEST.matcher(form.body());
+    assertThat("Form should carry the sealed request", request.find(), is(true));
+    return request.group(1);
+  }
+
+  private static JsonObject initializeRequest() {
+    return new JsonObject()
+        .put("jsonrpc", "2.0")
+        .put("id", 1)
+        .put("method", "initialize")
+        .put("params", new JsonObject()
+            .put("protocolVersion", "2025-06-18")
+            .put("capabilities", new JsonObject())
+            .put("clientInfo", new JsonObject().put("name", "OAuthSignInTest").put("version", "1")));
+  }
+
+  private static JsonObject getJson(URI uri) throws Exception {
+    HttpResponse<String> response = HTTP.send(HttpRequest.newBuilder(uri).GET().build(),
+        HttpResponse.BodyHandlers.ofString());
+    assertThat("GET " + uri + " should succeed: " + response.body(), response.statusCode(), is(200));
+    return new JsonObject(response.body());
+  }
+
+  private static HttpResponse<String> post(URI uri, String contentType, String body) throws Exception {
+    return HTTP.send(HttpRequest.newBuilder(uri)
+        .header("Content-Type", contentType)
+        .header("Accept", "application/json, text/event-stream")
+        .POST(HttpRequest.BodyPublishers.ofString(body))
+        .build(), HttpResponse.BodyHandlers.ofString());
+  }
+
+  private static HttpResponse<String> postForm(URI uri, Map<String, String> form) throws Exception {
+    return post(uri, "application/x-www-form-urlencoded", formEncode(form));
+  }
+
+  private static String formEncode(Map<String, String> fields) {
+    return fields.entrySet().stream()
+        .map(field -> URLEncoder.encode(field.getKey(), StandardCharsets.UTF_8) + "="
+            + URLEncoder.encode(field.getValue(), StandardCharsets.UTF_8))
+        .collect(Collectors.joining("&"));
+  }
+
+  private static Map<String, String> queryParameters(URI uri) {
+    Map<String, String> parameters = new LinkedHashMap<>();
+    for (String pair : uri.getRawQuery().split("&")) {
+      String[] parts = pair.split("=", 2);
+      parameters.put(URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
+          URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+    }
+    return parameters;
+  }
+}

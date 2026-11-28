@@ -12,7 +12,7 @@ import jakarta.inject.Inject;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-import org.geekden.mcp.database.auth.CredentialTokenIdentityProvider;
+import org.geekden.mcp.database.auth.AccessTokenIdentityProvider;
 import org.geekden.mcp.database.auth.DatabaseCredentials;
 import org.jboss.logging.Logger;
 
@@ -116,7 +116,7 @@ public class ConnectionProvider {
    * Pool for the credentials carried by the current HTTP request's bearer token.
    */
   private HikariDataSource requestDataSource() throws SQLException {
-    DatabaseCredentials credentials = CredentialTokenIdentityProvider.credentialsOf(identity.get())
+    DatabaseCredentials credentials = AccessTokenIdentityProvider.credentialsOf(identity.get())
         .orElseThrow(() -> new SQLException("No database credentials on this request"));
     return requestDataSources.computeIfAbsent(credentials, c -> createDataSource(
         c.url(),

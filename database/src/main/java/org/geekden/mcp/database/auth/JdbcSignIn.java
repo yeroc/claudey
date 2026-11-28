@@ -1,0 +1,174 @@
+package org.geekden.mcp.database.auth;
+
+import io.vertx.core.Handler;
+import io.vertx.core.http.HttpHeaders;
+import io.vertx.ext.web.RoutingContext;
+import org.geekden.oauth.AuthorizationServer;
+import org.geekden.oauth.Grant;
+import org.geekden.oauth.Seal;
+import org.geekden.oauth.SignIn;
+import org.jboss.logging.Logger;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Properties;
+
+/**
+ * Signs the user in with the JDBC URL, username and password of the database
+ * the MCP client should work with, checked by connecting to it.
+ * <p>
+ * The details are entered on this server's own page, so the MCP client never
+ * sees the password, and are then carried sealed inside the tokens issued.
+ * Renewals do not connect again, so a database that is briefly down does not
+ * end the client's access; a changed password is noticed when tool calls next
+ * open a connection.
+ */
+final class JdbcSignIn implements SignIn {
+
+  private static final Logger LOG = Logger.getLogger(JdbcSignIn.class);
+
+  private static final long ACCESS_SECONDS = 3600;
+  private static final int LOGIN_TIMEOUT_SECONDS = 10;
+  private static final String REQUEST = "request";
+  private static final String URL = "url";
+  private static final String USERNAME = "username";
+  private static final String PASSWORD = "password";
+
+  @Override
+  public void begin(RoutingContext context, String request) {
+    page(context, 200, request, new DatabaseCredentials("", "", ""), null);
+  }
+
+  @Override
+  public Grant refresh(RoutingContext context, Map<String, Object> credential) {
+    return grant(DatabaseCredentials.from(credential));
+  }
+
+  /**
+   * Checks the details posted from the sign-in page by connecting to the
+   * database and, if it accepts them, completes the authorization. Blocks
+   * while connecting, so it must run on a worker thread.
+   */
+  Handler<RoutingContext> submit(AuthorizationServer server) {
+    return context -> {
+      String state = form(context, REQUEST);
+      Map<String, Object> request;
+      try {
+        request = server.request(state);
+      } catch (Seal.InvalidSealException e) {
+        message(context, 400, "This sign-in has expired. Start again from the app that sent you here.");
+        return;
+      }
+
+      DatabaseCredentials entered = new DatabaseCredentials(
+          form(context, URL).trim(), form(context, USERNAME), form(context, PASSWORD));
+      if (entered.url().isEmpty()) {
+        page(context, 400, state, entered, "Enter the JDBC URL of the database.");
+        return;
+      }
+
+      try (Connection ignored = connect(entered)) {
+        LOG.infof("Database sign-in accepted for user '%s'", entered.username());
+      } catch (SQLException e) {
+        LOG.infof("Database sign-in refused for user '%s': %s", entered.username(), e.getMessage());
+        page(context, 400, state, entered, "Could not connect to the database: " + e.getMessage());
+        return;
+      }
+      server.complete(context, request, grant(entered));
+    };
+  }
+
+  private static Connection connect(DatabaseCredentials credentials) throws SQLException {
+    Properties properties = new Properties();
+    if (!credentials.username().isEmpty()) {
+      properties.setProperty("user", credentials.username());
+      properties.setProperty("password", credentials.password());
+    }
+    // JDBC has no per-call timeout; drivers such as PostgreSQL's read this one
+    DriverManager.setLoginTimeout(LOGIN_TIMEOUT_SECONDS);
+    return DriverManager.getConnection(credentials.url(), properties);
+  }
+
+  private static Grant grant(DatabaseCredentials credentials) {
+    Map<String, Object> credential = credentials.toMap();
+    return new Grant(credential, credential, ACCESS_SECONDS);
+  }
+
+  private static String form(RoutingContext context, String name) {
+    return Objects.requireNonNullElse(context.request().getFormAttribute(name), "");
+  }
+
+  /** The sign-in form, keeping what was entered except the password. */
+  private static void page(RoutingContext context, int status, String request, DatabaseCredentials entered,
+      String problem) {
+    String body = """
+        <form method="post">
+          <p>An app is asking to run SQL on a database of your choice. It will be able to do \
+        anything the database account you enter here can do.</p>
+          %s
+          <input type="hidden" name="request" value="%s">
+          <label>JDBC URL
+            <input type="text" name="url" value="%s" placeholder="jdbc:postgresql://localhost:5432/mydb" \
+        required autofocus spellcheck="false">
+          </label>
+          <label>Username <span class="hint">(blank for SQLite)</span>
+            <input type="text" name="username" value="%s" autocomplete="username" spellcheck="false">
+          </label>
+          <label>Password
+            <input type="password" name="password" autocomplete="current-password">
+          </label>
+          <button type="submit">Connect</button>
+        </form>""".formatted(
+            problem == null ? "" : "<p class=\"problem\">" + escape(problem) + "</p>",
+            escape(request),
+            escape(entered.url()),
+            escape(entered.username()));
+    respond(context, status, body);
+  }
+
+  private static void message(RoutingContext context, int status, String text) {
+    respond(context, status, "<p class=\"problem\">" + escape(text) + "</p>");
+  }
+
+  private static void respond(RoutingContext context, int status, String body) {
+    context.response()
+        .setStatusCode(status)
+        .putHeader(HttpHeaders.CONTENT_TYPE, "text/html; charset=UTF-8")
+        .putHeader(HttpHeaders.CACHE_CONTROL, "no-store")
+        .putHeader("X-Frame-Options", "DENY")
+        .putHeader("Referrer-Policy", "no-referrer")
+        .end("""
+            <!doctype html>
+            <html lang="en">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Connect to a database</title>
+            <style>
+              body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.4; }
+              label { display: block; margin: 1rem 0; }
+              input[type=text], input[type=password] { display: block; width: 100%%; box-sizing: border-box; padding: .5rem; margin-top: .25rem; font-size: 1rem; }
+              button { padding: .5rem 1.25rem; font-size: 1rem; }
+              .hint { color: #666; font-size: .9em; }
+              .problem { color: #b00020; }
+            </style>
+            </head>
+            <body>
+            <h1>Connect to a database</h1>
+            %s
+            </body>
+            </html>
+            """.formatted(body));
+  }
+
+  private static String escape(String text) {
+    return text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;");
+  }
+}
