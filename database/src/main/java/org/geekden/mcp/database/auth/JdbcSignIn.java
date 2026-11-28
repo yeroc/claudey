@@ -115,7 +115,7 @@ final class JdbcSignIn implements SignIn {
           <input type="hidden" name="request" value="%s">
           <label>JDBC URL
             <input type="text" name="url" value="%s" placeholder="jdbc:postgresql://localhost:5432/mydb" \
-        required autofocus spellcheck="false">
+        autocomplete="url" required autofocus spellcheck="false">
           </label>
           <label>Username <span class="hint">(blank for SQLite)</span>
             <input type="text" name="username" value="%s" autocomplete="username" spellcheck="false">

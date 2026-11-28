@@ -229,6 +229,24 @@ class OAuthSignInTest {
   }
 
   @Test
+  void testSignInFormIsOneBrowsersCanFillAndSave() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+
+    String form = signInForm(server, register(server));
+
+    assertThat("Should post the form to the page it came from",
+        form, containsString("<form method=\"post\">"));
+    assertThat("Should submit with a button", form, containsString("<button type=\"submit\">"));
+    assertThat("JDBC URL should be free text filled as a URL", inputNamed(form, "url"),
+        allOf(containsString("type=\"text\""), containsString("autocomplete=\"url\"")));
+    assertThat("Username should be filled as a username", inputNamed(form, "username"),
+        allOf(containsString("type=\"text\""), containsString("autocomplete=\"username\"")));
+    assertThat("Password should be filled as the current password", inputNamed(form, "password"),
+        allOf(containsString("type=\"password\""),
+            containsString("autocomplete=\"current-password\"")));
+  }
+
+  @Test
   void testSignInWithForgedRequestIsRefused() throws Exception {
     JsonObject server = authorizationServerMetadata();
 
@@ -369,6 +387,13 @@ class OAuthSignInTest {
     assertThat("Should ask for the JDBC URL, username and password", form.body(), allOf(
         containsString("name=\"url\""), containsString("name=\"username\""), containsString("name=\"password\"")));
     return form.body();
+  }
+
+  /** The input element named so on the page. */
+  private static String inputNamed(String page, String name) {
+    Matcher input = Pattern.compile("<input[^>]*name=\"" + name + "\"[^>]*>").matcher(page);
+    assertThat("Page should have an input named " + name, input.find(), is(true));
+    return input.group();
   }
 
   private static JsonObject initializeRequest() {
