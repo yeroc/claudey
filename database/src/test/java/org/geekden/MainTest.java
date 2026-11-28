@@ -43,6 +43,35 @@ class MainTest {
     assertThat("Invalid command should return usage error", exitCode, is(2));
   }
 
+  @Test
+  void testServeCommandIsRegistered() {
+    CommandLine cmd = new CommandLine(app, factory);
+    int exitCode = cmd.execute("serve", "--help");
+    assertThat("Serve help should succeed", exitCode, is(0));
+  }
+
+  // Tests for the launch decision made before Quarkus starts
+
+  @Test
+  void testServeEnablesHttpListener() {
+    assertThat("serve should enable the HTTP listener",
+        Main.servesHttp("serve"), is(true));
+  }
+
+  @Test
+  void testStdioModeKeepsHttpListenerOff() {
+    assertThat("No arguments (stdio mode) should not enable the HTTP listener",
+        Main.servesHttp(), is(false));
+  }
+
+  @Test
+  void testCliCommandsKeepHttpListenerOff() {
+    assertThat("introspect should not enable the HTTP listener",
+        Main.servesHttp("introspect"), is(false));
+    assertThat("query should not enable the HTTP listener",
+        Main.servesHttp("query", "serve"), is(false));
+  }
+
   // Tests for Picocli parameter validation through the full command-line flow
 
   @Test

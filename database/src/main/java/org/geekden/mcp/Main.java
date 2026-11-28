@@ -8,6 +8,7 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.geekden.mcp.cli.IntrospectCommand;
 import org.geekden.mcp.cli.QueryCommand;
+import org.geekden.mcp.cli.ServeCommand;
 import org.jboss.logging.Logger;
 import picocli.CommandLine;
 
@@ -19,6 +20,7 @@ import picocli.CommandLine;
  *
  * Usage:
  *   ./app                         # MCP server mode
+ *   ./app serve                   # MCP server over Streamable HTTP
  *   ./app introspect              # CLI: List schemas/tables
  *   ./app introspect public       # CLI: List tables in schema
  *   ./app introspect public users # CLI: Show table structure
@@ -31,7 +33,7 @@ import picocli.CommandLine;
   mixinStandardHelpOptions = true,
   versionProvider = AppVersionProvider.class,
   description = "MCP Database Server - runs as stdio server by default, or use CLI subcommands",
-  subcommands = { IntrospectCommand.class, QueryCommand.class }
+  subcommands = { IntrospectCommand.class, QueryCommand.class, ServeCommand.class }
 )
 public class Main implements Runnable, QuarkusApplication {
 
@@ -41,6 +43,29 @@ public class Main implements Runnable, QuarkusApplication {
   }
 
   private static final Logger LOG = Logger.getLogger(Main.class);
+
+  private static final String SERVE_COMMAND = "serve";
+
+  /**
+   * Process entry point.
+   * <p>
+   * The HTTP listener is off by default (quarkus.http.host-enabled=false) so
+   * stdio and CLI modes open no port. It is runtime configuration read while
+   * Quarkus boots, so it must be decided here, before Picocli parses arguments.
+   */
+  public static void main(String... args) {
+    if (servesHttp(args)) {
+      System.setProperty("quarkus.http.host-enabled", "true");
+    }
+    Quarkus.run(Main.class, args);
+  }
+
+  /**
+   * Whether the given command line runs the MCP server over HTTP.
+   */
+  public static boolean servesHttp(String... args) {
+    return args.length > 0 && SERVE_COMMAND.equals(args[0]);
+  }
 
   @Inject
   CommandLine.IFactory factory;
