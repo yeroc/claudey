@@ -6,6 +6,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import org.geekden.mcp.database.config.DatabaseConfig;
+import org.geekden.mcp.database.provider.ConnectionProvider;
 import org.geekden.mcp.database.service.IntrospectionService;
 import org.geekden.mcp.database.service.SqlExecutionService;
 import org.jboss.logging.Logger;
@@ -29,6 +30,9 @@ public class DatabaseMcpTools {
   DatabaseConfig config;
 
   @Inject
+  ConnectionProvider connectionProvider;
+
+  @Inject
   IntrospectionService introspectionService;
 
   @Inject
@@ -49,7 +53,7 @@ public class DatabaseMcpTools {
       @ToolArg(description = "Table name (optional, requires schema)", required = false) String table) {
 
     try {
-      if (!config.isConfigured()) {
+      if (!connectionProvider.isConfigured()) {
         return "Error: Database not configured. Set DB_URL, DB_USERNAME, and DB_PASSWORD environment variables.";
       }
 
@@ -87,7 +91,7 @@ public class DatabaseMcpTools {
                required = false, defaultValue = "1") int page) {
 
     try {
-      if (!config.isConfigured()) {
+      if (!connectionProvider.isConfigured()) {
         return "Error: Database not configured. Set DB_URL, DB_USERNAME, and DB_PASSWORD environment variables.";
       }
 
