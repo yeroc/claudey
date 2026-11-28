@@ -10,6 +10,7 @@
   <name>Claudey - Parent</name>
 
   <modules>
+    <module>oauth</module>
     <module>database</module>
     <module>journal</module>
   </modules>
@@ -60,6 +61,12 @@
         <groupId>io.quarkiverse.mcp</groupId>
         <artifactId>quarkus-mcp-server-test</artifactId>
         <version>${quarkus-mcp-server.version}</version>
+      </dependency>
+      
+      <dependency>
+        <groupId>org.geekden</groupId>
+        <artifactId>mcp-oauth</artifactId>
+        <version>${revision}</version>
       </dependency>
       
       <!-- Database Dependencies -->
