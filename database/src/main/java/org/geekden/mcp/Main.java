@@ -20,7 +20,8 @@ import picocli.CommandLine;
  *
  * Usage:
  *   ./app                         # MCP server mode
- *   ./app serve                   # MCP server over Streamable HTTP
+ *   ./app serve                   # MCP server over Streamable HTTP (127.0.0.1:7432)
+ *   ./app serve --port 9000       # ... on another port
  *   ./app introspect              # CLI: List schemas/tables
  *   ./app introspect public       # CLI: List tables in schema
  *   ./app introspect public users # CLI: Show table structure
@@ -44,8 +45,6 @@ public class Main implements Runnable, QuarkusApplication {
 
   private static final Logger LOG = Logger.getLogger(Main.class);
 
-  private static final String SERVE_COMMAND = "serve";
-
   /**
    * Process entry point.
    * <p>
@@ -54,17 +53,11 @@ public class Main implements Runnable, QuarkusApplication {
    * Quarkus boots, so it must be decided here, before Picocli parses arguments.
    */
   public static void main(String... args) {
-    if (servesHttp(args)) {
+    ServeCommand.listenPort(args).ifPresent(port -> {
       System.setProperty("quarkus.http.host-enabled", "true");
-    }
+      System.setProperty("quarkus.http.port", String.valueOf(port));
+    });
     Quarkus.run(Main.class, args);
-  }
-
-  /**
-   * Whether the given command line runs the MCP server over HTTP.
-   */
-  public static boolean servesHttp(String... args) {
-    return args.length > 0 && SERVE_COMMAND.equals(args[0]);
   }
 
   @Inject

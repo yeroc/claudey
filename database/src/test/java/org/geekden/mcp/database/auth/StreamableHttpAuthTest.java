@@ -8,6 +8,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import io.vertx.core.MultiMap;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +47,9 @@ class StreamableHttpAuthTest {
       );
     }
   }
+
+  @ConfigProperty(name = "quarkus.http.host")
+  String httpHost;
 
   private static final String ALPHA_URL = "jdbc:sqlite:target/StreamableHttpAuthTest-alpha.db";
   private static final String BETA_URL = "jdbc:sqlite:target/StreamableHttpAuthTest-beta.db";
@@ -108,6 +112,30 @@ class StreamableHttpAuthTest {
     assertThat("Invalid token should be challenged the same way",
         wwwAuthenticate(failure.get()),
         contains(containsString("resource_metadata=\"")));
+  }
+
+  @Test
+  void testListenerIsBoundToLoopbackOnly() {
+    assertThat("HTTP listener should only accept local connections",
+        httpHost, is("127.0.0.1"));
+  }
+
+  @Test
+  void testForeignOriginIsRejected() {
+    // DNS rebinding: a web page on another origin reaching the local server
+    AtomicReference<ConnectFailureResponse> failure = new AtomicReference<>();
+    McpStreamableTestClient client = McpAssured.newStreamableClient()
+        .setBearerToken(tokenFor(ALPHA_URL))
+        .setAdditionalHeaders(message -> MultiMap.caseInsensitiveMultiMap()
+            .add("Origin", "http://rebound.example"))
+        .setExpectConnectFailure(failure::set)
+        .build()
+        .connect();
+
+    assertThat("Client from a foreign origin should not connect",
+        client.isConnected(), is(false));
+    assertThat("Foreign origin should be rejected with HTTP 403",
+        failure.get().statusCode(), is(403));
   }
 
   @Test

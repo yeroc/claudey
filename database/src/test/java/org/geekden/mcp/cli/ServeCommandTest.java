@@ -1,0 +1,60 @@
+package org.geekden.mcp.cli;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.OptionalInt;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+
+/**
+ * Tests for the launch decision made before Quarkus starts: whether the
+ * command line serves HTTP, and on which port.
+ */
+class ServeCommandTest {
+
+  @Test
+  void testServeListensOnDefaultPort() {
+    assertThat("serve should listen on the default port",
+        ServeCommand.listenPort("serve"), is(OptionalInt.of(7432)));
+  }
+
+  @Test
+  void testPortOptionOverridesDefault() {
+    assertThat("--port should choose the listening port",
+        ServeCommand.listenPort("serve", "--port", "9000"), is(OptionalInt.of(9000)));
+    assertThat("--port=N form should choose the listening port",
+        ServeCommand.listenPort("serve", "--port=9001"), is(OptionalInt.of(9001)));
+  }
+
+  @Test
+  void testStdioModeDoesNotListen() {
+    assertThat("No arguments (stdio mode) should not enable the HTTP listener",
+        ServeCommand.listenPort(), is(OptionalInt.empty()));
+  }
+
+  @Test
+  void testCliCommandsDoNotListen() {
+    assertThat("introspect should not enable the HTTP listener",
+        ServeCommand.listenPort("introspect"), is(OptionalInt.empty()));
+    assertThat("query should not enable the HTTP listener",
+        ServeCommand.listenPort("query", "serve"), is(OptionalInt.empty()));
+  }
+
+  @Test
+  void testHelpDoesNotListen() {
+    assertThat("serve --help should only print help",
+        ServeCommand.listenPort("serve", "--help"), is(OptionalInt.empty()));
+    assertThat("serve --version should only print the version",
+        ServeCommand.listenPort("serve", "--version"), is(OptionalInt.empty()));
+  }
+
+  @Test
+  void testInvalidArgumentsDoNotListen() {
+    // Picocli reports the usage error once Quarkus has booted
+    assertThat("Non-numeric port should not enable the HTTP listener",
+        ServeCommand.listenPort("serve", "--port", "abc"), is(OptionalInt.empty()));
+    assertThat("Unknown option should not enable the HTTP listener",
+        ServeCommand.listenPort("serve", "--bogus"), is(OptionalInt.empty()));
+  }
+}

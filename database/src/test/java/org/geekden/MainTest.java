@@ -6,6 +6,9 @@ import org.geekden.mcp.Main;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
@@ -44,32 +47,14 @@ class MainTest {
   }
 
   @Test
-  void testServeCommandIsRegistered() {
+  void testServeHelpShowsPortOption() {
+    StringWriter help = new StringWriter();
     CommandLine cmd = new CommandLine(app, factory);
+    cmd.setOut(new PrintWriter(help));
     int exitCode = cmd.execute("serve", "--help");
     assertThat("Serve help should succeed", exitCode, is(0));
-  }
-
-  // Tests for the launch decision made before Quarkus starts
-
-  @Test
-  void testServeEnablesHttpListener() {
-    assertThat("serve should enable the HTTP listener",
-        Main.servesHttp("serve"), is(true));
-  }
-
-  @Test
-  void testStdioModeKeepsHttpListenerOff() {
-    assertThat("No arguments (stdio mode) should not enable the HTTP listener",
-        Main.servesHttp(), is(false));
-  }
-
-  @Test
-  void testCliCommandsKeepHttpListenerOff() {
-    assertThat("introspect should not enable the HTTP listener",
-        Main.servesHttp("introspect"), is(false));
-    assertThat("query should not enable the HTTP listener",
-        Main.servesHttp("query", "serve"), is(false));
+    assertThat("Serve help should document --port and its default",
+        help.toString(), allOf(containsString("--port"), containsString("7432")));
   }
 
   // Tests for Picocli parameter validation through the full command-line flow
