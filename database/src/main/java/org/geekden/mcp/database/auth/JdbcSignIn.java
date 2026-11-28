@@ -70,7 +70,8 @@ final class JdbcSignIn implements SignIn {
         return;
       }
 
-      try (Connection ignored = connect(entered)) {
+      try {
+        connect(entered).close();
         LOG.infof("Database sign-in accepted for user '%s'", entered.username());
       } catch (SQLException e) {
         LOG.infof("Database sign-in refused for user '%s': %s", entered.username(), e.getMessage());
