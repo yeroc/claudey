@@ -22,8 +22,8 @@ import io.vertx.core.json.JsonObject;
  * private and detects tampering, which lets any instance serve any request without shared storage.
  *
  * <p>Every value is bound to the resource it was issued for and the use it was issued for, so that
- * a value handed out for one purpose, such as a client registration, is never accepted as another,
- * such as an access token, and a token issued for one endpoint is never accepted by another.
+ * a value handed out for one purpose, such as an authorization code, is never accepted as
+ * another, such as an access token, and a token issued for one endpoint is never accepted by another.
  */
 public final class Seal {
 
@@ -38,7 +38,6 @@ public final class Seal {
 
   /** What a sealed value was issued for. */
   public enum Use {
-    CLIENT_REGISTRATION,
     AUTHORIZATION_REQUEST,
     AUTHORIZATION_CODE,
     ACCESS_TOKEN,

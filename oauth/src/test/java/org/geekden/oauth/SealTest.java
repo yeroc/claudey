@@ -43,11 +43,11 @@ class SealTest {
   }
 
   @Test
-  void refusesAClientRegistrationPresentedAsAnAccessToken() {
-    String clientId = seal.seal(HEALTH, Seal.Use.CLIENT_REGISTRATION, Map.of(), HOUR);
+  void refusesAnAuthorizationCodePresentedAsAnAccessToken() {
+    String code = seal.seal(HEALTH, Seal.Use.AUTHORIZATION_CODE, Map.of(), HOUR);
 
     Seal.InvalidSealException refused = assertThrows(Seal.InvalidSealException.class,
-        () -> seal.unseal(clientId, HEALTH, Seal.Use.ACCESS_TOKEN));
+        () -> seal.unseal(code, HEALTH, Seal.Use.ACCESS_TOKEN));
     assertThat("Should name the wrong purpose",
         refused.getMessage(), is("Value was not issued for this purpose."));
   }

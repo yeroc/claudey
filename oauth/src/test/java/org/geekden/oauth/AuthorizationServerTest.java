@@ -5,14 +5,16 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -83,8 +85,7 @@ class AuthorizationServerTest {
   }
 
   @Test
-  @SuppressWarnings("unchecked")
-  void registersAClientWhoseIdentifierIsItsSealedRegistration() throws Exception {
+  void registersAClientWhoseIdentifierIsItsRegistration() throws Exception {
     HttpResponse<String> response = server.postJson("/mcp/register", new JsonObject()
         .put("client_name", "Test Client")
         .put("redirect_uris", JsonArray.of(REDIRECT_URI))
@@ -104,12 +105,84 @@ class AuthorizationServerTest {
     assertThat("Should allow the code response type",
         registration.getJsonArray("response_types"), is(JsonArray.of("code")));
 
-    Map<String, Object> sealed = seal.unseal(registration.getString("client_id"), RESOURCE,
-        Seal.Use.CLIENT_REGISTRATION);
-    assertThat("Client id should carry the redirect URIs",
-        (List<Object>) sealed.get("redirect_uris"), contains(REDIRECT_URI));
+    JsonObject clientId = new JsonObject(new String(
+        Base64.getUrlDecoder().decode(registration.getString("client_id")),
+        StandardCharsets.UTF_8));
+    assertThat("Client id should be the registration, in base64url JSON",
+        clientId, is(new JsonObject()
+            .put("redirect_uris", JsonArray.of(REDIRECT_URI))
+            .put("client_name", "Test Client")));
+    assertThat("Client id should not be padded",
+        registration.getString("client_id"), matchesPattern("[A-Za-z0-9_-]+"));
     assertThat("Should log the registration",
         log.messages(), contains("INFO Registered MCP client Test Client"));
+  }
+
+  @Test
+  void registersAnUnnamedClientWithoutAName() throws Exception {
+    HttpResponse<String> response = server.postJson("/mcp/register", new JsonObject()
+        .put("redirect_uris", JsonArray.of(REDIRECT_URI))
+        .encode());
+
+    assertThat("Should create the client", response.statusCode(), is(201));
+    JsonObject clientId = new JsonObject(new String(Base64.getUrlDecoder().decode(
+        new JsonObject(response.body()).getString("client_id")), StandardCharsets.UTF_8));
+    assertThat("Client id should carry only the redirect URIs",
+        clientId, is(new JsonObject().put("redirect_uris", JsonArray.of(REDIRECT_URI))));
+    assertThat("Should log the registration",
+        log.messages(), contains("INFO Registered MCP client (unnamed)"));
+  }
+
+  @Test
+  void acceptsAClientRegisteredWithAServerSealingWithAnotherKey() throws Exception {
+    String clientId = register();
+    String accessToken = new JsonObject(server.postForm("/mcp/token",
+        codeExchange(codeFor("corey"), VERIFIER, REDIRECT_URI)).body()).getString("access_token");
+
+    byte[] otherKey = new byte[32];
+    otherKey[0] = 1;
+    Seal restartedSeal = new Seal(otherKey);
+    try (LocalServer restarted = new LocalServer()) {
+      new AuthorizationServer(restartedSeal, new FormSignIn(), RESOURCE).mount(restarted.router);
+      restarted.start();
+
+      HttpResponse<String> response = restarted.get(authorizeQuery(clientId, REDIRECT_URI,
+          CHALLENGE, "S256", CLIENT_STATE));
+
+      assertThat("Should show the sign-in to the client registered before",
+          response.statusCode(), is(200));
+      assertThat("Should carry the request", sealedRequestIn(response), is(notNullValue()));
+    }
+    Seal.InvalidSealException refused = assertThrows(Seal.InvalidSealException.class,
+        () -> restartedSeal.unseal(accessToken, RESOURCE, Seal.Use.ACCESS_TOKEN));
+    assertThat("Should still refuse access tokens sealed with the other key",
+        refused.getMessage(), is("Value was not sealed by this server."));
+  }
+
+  @Test
+  void refusesARegistrationWhoseClientNameIsNotText() throws Exception {
+    assertError(server.postJson("/mcp/register", new JsonObject()
+        .put("client_name", 7)
+        .put("redirect_uris", JsonArray.of(REDIRECT_URI))
+        .encode()), 400, "invalid_client_metadata");
+  }
+
+  @Test
+  void refusesARegistrationWhoseClientNameIsTooLong() throws Exception {
+    assertError(server.postJson("/mcp/register", new JsonObject()
+        .put("client_name", "x".repeat(101))
+        .put("redirect_uris", JsonArray.of(REDIRECT_URI))
+        .encode()), 400, "invalid_client_metadata");
+  }
+
+  @Test
+  void registersAClientWhoseClientNameIsAsLongAsAllowed() throws Exception {
+    HttpResponse<String> response = server.postJson("/mcp/register", new JsonObject()
+        .put("client_name", "x".repeat(100))
+        .put("redirect_uris", JsonArray.of(REDIRECT_URI))
+        .encode());
+
+    assertThat("Should create the client", response.statusCode(), is(201));
   }
 
   @Test
@@ -170,13 +243,32 @@ class AuthorizationServerTest {
   }
 
   @Test
-  void refusesAnAuthorizationForAClientThisServerDidNotRegister() throws Exception {
-    String forged = new Seal(new byte[] {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}).seal(RESOURCE,
-        Seal.Use.CLIENT_REGISTRATION, Map.of("redirect_uris", List.of(REDIRECT_URI)), 3600);
+  void refusesAnAuthorizationForAClientIdThatIsNotARegistration() throws Exception {
+    assertError(server.get(authorizeQuery("not a registration!", REDIRECT_URI, CHALLENGE, "S256",
+        CLIENT_STATE)), 401, "invalid_client");
+  }
 
-    assertError(server.get(authorizeQuery(forged, REDIRECT_URI, CHALLENGE, "S256", CLIENT_STATE)),
-        401, "invalid_client");
+  @Test
+  void refusesAnAuthorizationForAClientIdThatIsNotJson() throws Exception {
+    assertError(server.get(authorizeQuery(clientIdOf("redirect_uris=" + REDIRECT_URI),
+        REDIRECT_URI, CHALLENGE, "S256", CLIENT_STATE)), 401, "invalid_client");
+  }
+
+  @Test
+  void refusesAnAuthorizationForAClientIdWithoutRedirectUris() throws Exception {
+    assertError(server.get(authorizeQuery(clientIdOf("{\"client_name\":\"Test Client\"}"),
+        REDIRECT_URI, CHALLENGE, "S256", CLIENT_STATE)), 401, "invalid_client");
+  }
+
+  @Test
+  void refusesAnAuthorizationForAClientIdWithATooLongClientName() throws Exception {
+    String registration = new JsonObject()
+        .put("redirect_uris", JsonArray.of(REDIRECT_URI))
+        .put("client_name", "x".repeat(101))
+        .encode();
+
+    assertError(server.get(authorizeQuery(clientIdOf(registration), REDIRECT_URI, CHALLENGE,
+        "S256", CLIENT_STATE)), 401, "invalid_client");
   }
 
   @Test
@@ -340,6 +432,11 @@ class AuthorizationServerTest {
         .put("redirect_uris", JsonArray.of(REDIRECT_URI, REDIRECT_URI + "?session=7"))
         .encode());
     return new JsonObject(response.body()).getString("client_id");
+  }
+
+  private static String clientIdOf(String registration) {
+    return Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(registration.getBytes(StandardCharsets.UTF_8));
   }
 
   private HttpResponse<String> signIn(String user) throws Exception {

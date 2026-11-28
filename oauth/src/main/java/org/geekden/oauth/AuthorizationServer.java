@@ -5,7 +5,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -37,7 +36,6 @@ public final class AuthorizationServer {
   private static final String EXPIRES_IN = "expires_in";
   private static final String REDIRECT_URIS = "redirect_uris";
 
-  private static final long CLIENT_REGISTRATION_SECONDS = 180 * 24 * 60 * 60L;
   private static final long AUTHORIZATION_REQUEST_SECONDS = 600;
   private static final long AUTHORIZATION_CODE_SECONDS = 60;
   private static final long REFRESH_TOKEN_SECONDS = 180 * 24 * 60 * 60L;
@@ -94,10 +92,7 @@ public final class AuthorizationServer {
         .put("token_endpoint_auth_methods_supported", JsonArray.of("none")));
   }
 
-  /**
-   * Registers a client, per RFC 7591. The identifier returned is the registration itself, sealed,
-   * so that no record of it need be kept.
-   */
+  /** Registers a client, per RFC 7591, identified by its {@link ClientRegistration}. */
   private void register(RoutingContext context) {
     JsonObject request;
     try {
@@ -107,39 +102,22 @@ public final class AuthorizationServer {
       return;
     }
 
-    List<String> redirectUris = redirectUris(request.getValue(REDIRECT_URIS));
-    if (redirectUris.isEmpty()) {
-      error(context, 400, "invalid_redirect_uri",
-          "At least one redirect_uri is required, each given as a string.");
+    ClientRegistration registration;
+    try {
+      registration = ClientRegistration.from(request);
+    } catch (ClientRegistration.InvalidRegistrationException e) {
+      error(context, 400, e.error(), e.getMessage());
       return;
     }
-
-    String clientId = seal.seal(resourcePath, Seal.Use.CLIENT_REGISTRATION,
-        Map.of(REDIRECT_URIS, redirectUris), CLIENT_REGISTRATION_SECONDS);
     LOG.log(Level.INFO, "Registered MCP client {0}",
-        Objects.requireNonNullElse(request.getValue("client_name"), "(unnamed)"));
+        Objects.requireNonNullElse(registration.clientName(), "(unnamed)"));
 
     json(context, 201, new JsonObject()
-        .put("client_id", clientId)
-        .put(REDIRECT_URIS, new JsonArray(new ArrayList<>(redirectUris)))
+        .put("client_id", registration.clientId())
+        .put(REDIRECT_URIS, new JsonArray(new ArrayList<>(registration.redirectUris())))
         .put("token_endpoint_auth_method", "none")
         .put("grant_types", JsonArray.of("authorization_code", "refresh_token"))
         .put("response_types", JsonArray.of("code")));
-  }
-
-  /** The redirect URIs listed in a registration, or none if they are not a list of strings. */
-  private static List<String> redirectUris(Object listed) {
-    if (!(listed instanceof JsonArray array)) {
-      return List.of();
-    }
-    List<String> redirectUris = new ArrayList<>();
-    for (Object uri : array) {
-      if (!(uri instanceof String text)) {
-        return List.of();
-      }
-      redirectUris.add(text);
-    }
-    return redirectUris;
   }
 
   /** Sends the user to sign in, remembering the client's request in the state passed along. */
@@ -158,15 +136,14 @@ public final class AuthorizationServer {
       return;
     }
 
-    List<?> registered;
+    ClientRegistration registration;
     try {
-      registered = (List<?>) seal.unseal(clientId, resourcePath, Seal.Use.CLIENT_REGISTRATION)
-          .get(REDIRECT_URIS);
-    } catch (Seal.InvalidSealException e) {
-      error(context, 401, "invalid_client", "Unknown client_id.");
+      registration = ClientRegistration.fromClientId(clientId);
+    } catch (ClientRegistration.InvalidRegistrationException e) {
+      error(context, 401, e.error(), e.getMessage());
       return;
     }
-    if (registered == null || !registered.contains(redirectUri)) {
+    if (!registration.redirectUris().contains(redirectUri)) {
       error(context, 400, "invalid_request",
           "redirect_uri does not match the client's registration.");
       return;
