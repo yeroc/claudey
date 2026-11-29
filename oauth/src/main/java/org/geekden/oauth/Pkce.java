@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.regex.Pattern;
 
 /**
  * Proof Key for Code Exchange with the S256 method, per RFC 7636: the client proves it is the one
@@ -11,7 +12,14 @@ import java.util.Base64;
  */
 final class Pkce {
 
+  /** A verifier is 43 to 128 unreserved characters, per RFC 7636, section 4.1. */
+  private static final Pattern VERIFIER = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
+
   private Pkce() {
+  }
+
+  static boolean isWellFormed(String codeVerifier) {
+    return VERIFIER.matcher(codeVerifier).matches();
   }
 
   static boolean verifies(String codeVerifier, String codeChallenge) {

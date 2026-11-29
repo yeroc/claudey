@@ -429,6 +429,38 @@ class AuthorizationServerTest {
   }
 
   @Test
+  void refusesACodeVerifierThatIsNotOfTheFormRfc7636Requires() throws Exception {
+    // Each of these is refused even though its challenge matches
+    for (String verifier : List.of("x".repeat(42), "x".repeat(129), "x".repeat(42) + "!")) {
+      HttpResponse<String> form = server.get(authorizeQuery(register(), REDIRECT_URI,
+          Pkce.challengeFor(verifier), "S256", CLIENT_STATE));
+      HttpResponse<String> signedIn = server.postForm("/mcp/authorize",
+          Map.of(FormSignIn.REQUEST, sealedRequestIn(form), FormSignIn.USER, "corey"));
+      String code = queryOf(signedIn.headers().firstValue("Location").orElseThrow()).get("code");
+
+      assertError(server.postForm("/mcp/token", codeExchange(code, verifier, REDIRECT_URI)),
+          400, "invalid_grant");
+    }
+  }
+
+  @Test
+  void acceptsCodeVerifiersAtTheLengthsRfc7636Allows() throws Exception {
+    String unreserved = "AZaz09-._~";
+    for (String verifier : List.of(unreserved.repeat(5).substring(0, 43),
+        unreserved.repeat(13).substring(0, 128))) {
+      HttpResponse<String> form = server.get(authorizeQuery(register(), REDIRECT_URI,
+          Pkce.challengeFor(verifier), "S256", CLIENT_STATE));
+      HttpResponse<String> signedIn = server.postForm("/mcp/authorize",
+          Map.of(FormSignIn.REQUEST, sealedRequestIn(form), FormSignIn.USER, "corey"));
+      String code = queryOf(signedIn.headers().firstValue("Location").orElseThrow()).get("code");
+
+      assertThat("Should exchange the code for a verifier of length " + verifier.length(),
+          server.postForm("/mcp/token", codeExchange(code, verifier, REDIRECT_URI)).statusCode(),
+          is(200));
+    }
+  }
+
+  @Test
   void refusesACodeRedeemedForAnotherRedirectUri() throws Exception {
     assertError(server.postForm("/mcp/token",
         codeExchange(codeFor("corey"), VERIFIER, "http://127.0.0.1:1/elsewhere")),

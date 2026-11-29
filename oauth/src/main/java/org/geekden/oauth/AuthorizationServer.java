@@ -197,6 +197,11 @@ public final class AuthorizationServer {
       error(context, 400, "invalid_request", "code and code_verifier are required.");
       return;
     }
+    if (!Pkce.isWellFormed(verifier)) {
+      error(context, 400, "invalid_grant",
+          "code_verifier must be 43 to 128 letters, digits, or the characters -._~.");
+      return;
+    }
 
     Map<String, Object> granted;
     try {
