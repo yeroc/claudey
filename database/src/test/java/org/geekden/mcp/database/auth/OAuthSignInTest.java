@@ -309,6 +309,47 @@ class OAuthSignInTest {
   }
 
   @Test
+  void testStaleAccessTokenDoesNotBlockDiscoveryRegistrationSignInOrRefresh() throws Exception {
+    // Clients may send the access token they stored, which a restarted server no longer accepts,
+    // with every request, including those that get them a new one
+    JsonObject server = authorizationServerMetadata();
+    String refreshToken = signIn(server).getString("refresh_token");
+
+    assertThat("Resource metadata should be served despite a stale token",
+        sendWithStaleToken(HttpRequest.newBuilder(base.resolve(".well-known/oauth-protected-resource/mcp"))
+            .GET()).statusCode(), is(200));
+    assertThat("Authorization server metadata should be served despite a stale token",
+        sendWithStaleToken(HttpRequest.newBuilder(base.resolve(".well-known/oauth-authorization-server/mcp"))
+            .GET()).statusCode(), is(200));
+
+    HttpResponse<String> registered = sendWithStaleToken(
+        HttpRequest.newBuilder(URI.create(server.getString("registration_endpoint")))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(
+                new JsonObject().put("redirect_uris", JsonArray.of(REDIRECT_URI)).encode())));
+    assertThat("Registration should succeed despite a stale token: " + registered.body(),
+        registered.statusCode(), is(201));
+
+    URI authorize = URI.create(server.getString("authorization_endpoint") + "?" + formEncode(Map.of(
+        "response_type", "code",
+        "client_id", new JsonObject(registered.body()).getString("client_id"),
+        "redirect_uri", REDIRECT_URI,
+        "code_challenge", CHALLENGE,
+        "code_challenge_method", "S256")));
+    assertThat("Sign-in form should be shown despite a stale token",
+        sendWithStaleToken(HttpRequest.newBuilder(authorize).GET()).statusCode(), is(200));
+
+    HttpResponse<String> refreshed = sendWithStaleToken(
+        HttpRequest.newBuilder(URI.create(server.getString("token_endpoint")))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString(formEncode(Map.of(
+                "grant_type", "refresh_token",
+                "refresh_token", refreshToken)))));
+    assertThat("Refresh should succeed despite a stale token: " + refreshed.body(),
+        refreshed.statusCode(), is(200));
+  }
+
+  @Test
   void testResourceMetadataIsAlsoServedAtTheRootWellKnownPath() throws Exception {
     // Clients that do not read resource_metadata from the challenge look here
     JsonObject root = getJson(base.resolve(".well-known/oauth-protected-resource"));
@@ -441,6 +482,12 @@ class OAuthSignInTest {
             .put("protocolVersion", "2025-06-18")
             .put("capabilities", new JsonObject())
             .put("clientInfo", new JsonObject().put("name", "OAuthSignInTest").put("version", "1")));
+  }
+
+  /** Sends the request with an access token this server did not issue, as after a restart. */
+  private static HttpResponse<String> sendWithStaleToken(HttpRequest.Builder request) throws Exception {
+    return HTTP.send(request.header("Authorization", "Bearer stale-access-token").build(),
+        HttpResponse.BodyHandlers.ofString());
   }
 
   private static JsonObject getJson(URI uri) throws Exception {
