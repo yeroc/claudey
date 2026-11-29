@@ -34,7 +34,7 @@ public final class AuthorizationServer {
   private static final String ACCESS = "access";
   private static final String REFRESH = "refresh";
   private static final String EXPIRES_IN = "expires_in";
-  private static final String REDIRECT_URIS = "redirect_uris";
+  private static final String REDIRECT_URIS = ClientRegistration.REDIRECT_URIS;
 
   private static final long AUTHORIZATION_REQUEST_SECONDS = 600;
   private static final long AUTHORIZATION_CODE_SECONDS = 60;

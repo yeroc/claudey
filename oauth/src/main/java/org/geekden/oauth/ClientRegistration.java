@@ -21,7 +21,7 @@ record ClientRegistration(List<String> redirectUris, String clientName) {
 
   static final int CLIENT_NAME_MAX_LENGTH = 100;
 
-  private static final String REDIRECT_URIS = "redirect_uris";
+  static final String REDIRECT_URIS = "redirect_uris";
   private static final String CLIENT_NAME = "client_name";
 
   /**
