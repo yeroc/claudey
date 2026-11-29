@@ -212,6 +212,17 @@ class AuthorizationServerTest {
   }
 
   @Test
+  void refusesARegistrationWhoseRedirectUrisAreNotAllAbsoluteUris() throws Exception {
+    // A line break could not be sent in the Location header redirecting back to the client
+    for (String redirectUri : List.of("http://127.0.0.1:33418/call\r\nback", "/callback",
+        "http://127.0.0.1:33418/call back")) {
+      JsonObject metadata = new JsonObject()
+          .put("redirect_uris", JsonArray.of(REDIRECT_URI, redirectUri));
+      assertError(server.postJson("/mcp/register", metadata.encode()), 400, "invalid_redirect_uri");
+    }
+  }
+
+  @Test
   void refusesARegistrationThatIsNotJson() throws Exception {
     assertError(server.postJson("/mcp/register", "redirect_uris=" + REDIRECT_URI),
         400, "invalid_client_metadata");
@@ -267,7 +278,7 @@ class AuthorizationServerTest {
     for (String redirectUri : List.of("https://client.example/callback",
         "http://client.example/callback", "http://127.0.0.2:33418/callback",
         "https://127.0.0.1:33418/callback", "http://localhost.client.example/callback",
-        "com.example.app:/callback", "http://127.0.0.1:33418/call back")) {
+        "com.example.app:/callback")) {
       assertThat(redirectUri + " should not be loopback",
           requestFor(null, redirectUri).redirectsToLoopback(), is(false));
     }
@@ -295,10 +306,14 @@ class AuthorizationServerTest {
   }
 
   @Test
-  void namesTheWholeRedirectUriWhenItIsNotAUri() throws Exception {
+  void namesTheWholeRedirectUriWhenItIsNotAUriAndDoesNotTreatItAsLoopback() throws Exception {
+    // Registration refuses such redirect URIs, so the request is made here as the server would
+    AuthorizationRequest request = new AuthorizationRequest("sealed",
+        Map.of(AuthorizationRequest.REDIRECT_URI, "http://127.0.0.1:33418/call back"));
+
     assertThat("Should name the redirect URI itself",
-        requestFor(null, "http://127.0.0.1:33418/call back").redirectTarget(),
-        is("http://127.0.0.1:33418/call back"));
+        request.redirectTarget(), is("http://127.0.0.1:33418/call back"));
+    assertThat("Should not be loopback", request.redirectsToLoopback(), is(false));
   }
 
   @Test

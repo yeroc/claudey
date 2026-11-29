@@ -1,5 +1,7 @@
 package org.geekden.oauth;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -32,6 +34,10 @@ record ClientRegistration(List<String> redirectUris, String clientName) {
     if (redirectUris.isEmpty()) {
       throw new InvalidRegistrationException("invalid_redirect_uri",
           "At least one redirect_uri is required, each given as a string.");
+    }
+    if (!redirectUris.stream().allMatch(ClientRegistration::isAbsoluteUri)) {
+      throw new InvalidRegistrationException("invalid_redirect_uri",
+          "Each redirect_uri must be an absolute URI.");
     }
 
     Object clientName = metadata.getValue(CLIENT_NAME);
@@ -84,6 +90,15 @@ record ClientRegistration(List<String> redirectUris, String clientName) {
       redirectUris.add(text);
     }
     return redirectUris;
+  }
+
+  /** Whether the text is an absolute URI, which the user can be redirected back to. */
+  private static boolean isAbsoluteUri(String text) {
+    try {
+      return new URI(text).isAbsolute();
+    } catch (URISyntaxException e) {
+      return false;
+    }
   }
 
   /** A registration, or a client identifier, that cannot be used, and the OAuth error to report. */

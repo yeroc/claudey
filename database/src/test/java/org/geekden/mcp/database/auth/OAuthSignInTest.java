@@ -289,14 +289,15 @@ class OAuthSignInTest {
   @Test
   void testSignInFormEscapesTheRedirectTarget() throws Exception {
     JsonObject server = authorizationServerMetadata();
-    String redirectUri = "https://client.example/<b>callback</b>";
+    // Without a host the whole redirect URI is shown, and a URI may hold & and '
+    String redirectUri = "com.example.app:/callback?a=1&b='x'";
 
     String form = signInForm(server, register(server, "OAuthSignInTest", redirectUri), redirectUri);
 
     assertThat("Should show the redirect target as text", form, containsString(
-        "sent to https://client.example/&lt;b&gt;callback&lt;/b&gt;."));
-    assertThat("Should not render the redirect target as markup",
-        form, not(containsString("<b>")));
+        "sent to com.example.app:/callback?a=1&amp;b=&#39;x&#39;."));
+    assertThat("Should not put the redirect target into the page unescaped",
+        form, not(containsString("b='x'")));
   }
 
   @Test
