@@ -28,6 +28,16 @@ class SealTest {
   }
 
   @Test
+  void unsealsAPayloadWhoseKeysMatchThoseTheSealStampsUnchanged() {
+    Map<String, Object> payload = Map.of("exp", "never", "resource", "/elsewhere", "use", "any");
+
+    String token = seal.seal(HEALTH, Seal.Use.ACCESS_TOKEN, payload, HOUR);
+
+    assertThat("Should recover the payload's own exp, resource and use",
+        seal.unseal(token, HEALTH, Seal.Use.ACCESS_TOKEN), is(payload));
+  }
+
+  @Test
   @SuppressWarnings("unchecked")
   void unsealsNestedMapsAndLists() {
     String token = seal.seal(HEALTH, Seal.Use.AUTHORIZATION_CODE, Map.of(

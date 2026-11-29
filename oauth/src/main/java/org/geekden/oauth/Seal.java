@@ -33,6 +33,7 @@ public final class Seal {
   private static final String EXPIRES_AT = "exp";
   private static final String RESOURCE = "resource";
   private static final String USE = "use";
+  private static final String PAYLOAD = "payload";
 
   /** What a sealed value was issued for. */
   public enum Use {
@@ -75,10 +76,12 @@ public final class Seal {
 
   public String seal(String resource, Use use, Map<String, Object> payload, long lifetimeSeconds) {
     try {
-      Map<String, Object> stamped = new LinkedHashMap<>(payload);
+      // The payload has its own entry, so its keys never collide with the stamps
+      Map<String, Object> stamped = new LinkedHashMap<>();
       stamped.put(RESOURCE, resource);
       stamped.put(USE, use.name());
       stamped.put(EXPIRES_AT, System.currentTimeMillis() + lifetimeSeconds * 1000L);
+      stamped.put(PAYLOAD, payload);
 
       byte[] iv = new byte[IV_BYTES];
       RANDOM.nextBytes(iv);
@@ -102,8 +105,9 @@ public final class Seal {
    * @throws InvalidSealException if the value was not sealed by this server, was sealed for another
    *     resource or use, or has expired
    */
+  @SuppressWarnings("unchecked")
   public Map<String, Object> unseal(String value, String resource, Use use) {
-    Map<String, Object> payload;
+    Map<String, Object> stamped;
     try {
       byte[] sealed = Base64.getUrlDecoder().decode(value);
       byte[] iv = Arrays.copyOfRange(sealed, 0, IV_BYTES);
@@ -111,22 +115,19 @@ public final class Seal {
 
       Cipher cipher = Cipher.getInstance(ALGORITHM);
       cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
-      payload = new JsonObject(Buffer.buffer(cipher.doFinal(ciphertext))).getMap();
+      stamped = new JsonObject(Buffer.buffer(cipher.doFinal(ciphertext))).getMap();
     } catch (Exception e) {
       throw new InvalidSealException("Value was not sealed by this server.");
     }
 
-    Number expiresAt = (Number) payload.get(EXPIRES_AT);
+    Number expiresAt = (Number) stamped.get(EXPIRES_AT);
     if (expiresAt == null || System.currentTimeMillis() >= expiresAt.longValue()) {
       throw new InvalidSealException("Value has expired.");
     }
-    if (!resource.equals(payload.get(RESOURCE)) || !use.name().equals(payload.get(USE))) {
+    if (!resource.equals(stamped.get(RESOURCE)) || !use.name().equals(stamped.get(USE))) {
       throw new InvalidSealException("Value was not issued for this purpose.");
     }
-    payload.remove(EXPIRES_AT);
-    payload.remove(RESOURCE);
-    payload.remove(USE);
-    return payload;
+    return (Map<String, Object>) stamped.get(PAYLOAD);
   }
 
   public static class InvalidSealException extends RuntimeException {
