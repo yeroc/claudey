@@ -23,6 +23,8 @@ public final class SealKey {
    * Thrown when MCP_SEAL_KEY is set but is not a base64-encoded 32-byte key.
    */
   public static final class InvalidSealKeyException extends IllegalArgumentException {
+    private static final long serialVersionUID = 1L;
+
     public InvalidSealKeyException(String message, Throwable cause) {
       super(message, cause);
     }
