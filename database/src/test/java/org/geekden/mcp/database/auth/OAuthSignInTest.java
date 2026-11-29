@@ -13,6 +13,10 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -350,6 +354,30 @@ class OAuthSignInTest {
   }
 
   @Test
+  void testRequestsAddressedToAnotherHostAreRefused() throws Exception {
+    // DNS rebinding: a web page whose host name resolves to this server's address
+    JsonObject server = authorizationServerMetadata();
+    String registration = new JsonObject().put("redirect_uris", JsonArray.of(REDIRECT_URI)).encode();
+    String authorize = URI.create(server.getString("authorization_endpoint")).getPath() + "?"
+        + formEncode(Map.of(
+            "response_type", "code",
+            "client_id", register(server),
+            "redirect_uri", REDIRECT_URI,
+            "code_challenge", CHALLENGE,
+            "code_challenge_method", "S256"));
+    String localHost = base.getHost() + ":" + base.getPort();
+
+    assertThat("Registration addressed to this server should succeed",
+        statusOfRawRequest("POST", "/mcp/register", localHost, registration), is(201));
+    assertThat("Registration addressed to another host should be refused",
+        statusOfRawRequest("POST", "/mcp/register", "rebound.example", registration), is(400));
+    assertThat("Sign-in addressed to this server should be shown",
+        statusOfRawRequest("GET", authorize, localHost, null), is(200));
+    assertThat("Sign-in addressed to another host should be refused",
+        statusOfRawRequest("GET", authorize, "rebound.example", null), is(400));
+  }
+
+  @Test
   void testResourceMetadataIsAlsoServedAtTheRootWellKnownPath() throws Exception {
     // Clients that do not read resource_metadata from the challenge look here
     JsonObject root = getJson(base.resolve(".well-known/oauth-protected-resource"));
@@ -482,6 +510,29 @@ class OAuthSignInTest {
             .put("protocolVersion", "2025-06-18")
             .put("capabilities", new JsonObject())
             .put("clientInfo", new JsonObject().put("name", "OAuthSignInTest").put("version", "1")));
+  }
+
+  /**
+   * Sends a request naming the given Host, which java.net.http will not set,
+   * and returns the response's status code.
+   */
+  private int statusOfRawRequest(String method, String pathAndQuery, String host, String json)
+      throws Exception {
+    byte[] body = json == null ? new byte[0] : json.getBytes(StandardCharsets.UTF_8);
+    String head = method + " " + pathAndQuery + " HTTP/1.1\r\n"
+        + "Host: " + host + "\r\n"
+        + (json == null ? "" : "Content-Type: application/json\r\n")
+        + "Content-Length: " + body.length + "\r\n"
+        + "Connection: close\r\n\r\n";
+    try (Socket socket = new Socket(base.getHost(), base.getPort())) {
+      OutputStream out = socket.getOutputStream();
+      out.write(head.getBytes(StandardCharsets.US_ASCII));
+      out.write(body);
+      out.flush();
+      String statusLine = new BufferedReader(new InputStreamReader(socket.getInputStream(),
+          StandardCharsets.US_ASCII)).readLine();
+      return Integer.parseInt(statusLine.split(" ")[1]);
+    }
   }
 
   /** Sends the request with an access token this server did not issue, as after a restart. */
