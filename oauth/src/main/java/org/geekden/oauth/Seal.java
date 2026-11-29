@@ -30,6 +30,7 @@ public final class Seal {
   private static final System.Logger LOG = System.getLogger(Seal.class.getName());
   private static final String KEY_VARIABLE = "MCP_SEAL_KEY";
   private static final String ALGORITHM = "AES/GCM/NoPadding";
+  private static final int KEY_BYTES = 32;
   private static final int IV_BYTES = 12;
   private static final int TAG_BITS = 128;
   private static final String EXPIRES_AT = "exp";
@@ -49,6 +50,10 @@ public final class Seal {
   private final SecretKeySpec key;
 
   Seal(byte[] key) {
+    if (key.length != KEY_BYTES) {
+      throw new IllegalArgumentException(
+          "A seal key must be " + KEY_BYTES + " bytes, not " + key.length + ".");
+    }
     this.key = new SecretKeySpec(key, "AES");
   }
 
@@ -62,7 +67,7 @@ public final class Seal {
     if (configured == null || configured.isBlank()) {
       LOG.log(Level.WARNING, "{0} is not set; sealing with a key generated for this process.",
           KEY_VARIABLE);
-      byte[] generated = new byte[32];
+      byte[] generated = new byte[KEY_BYTES];
       RANDOM.nextBytes(generated);
       return new Seal(generated);
     }

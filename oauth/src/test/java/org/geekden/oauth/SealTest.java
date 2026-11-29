@@ -94,6 +94,16 @@ class SealTest {
   }
 
   @Test
+  void refusesAKeyThatIsNot32Bytes() {
+    for (int length : new int[] {16, 24, 31, 33}) {
+      IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+          () -> new Seal(new byte[length]));
+      assertThat("Should name the required and given lengths", refused.getMessage(),
+          is("A seal key must be 32 bytes, not " + length + "."));
+    }
+  }
+
+  @Test
   void refusesAValueThatIsNotBase64() {
     Seal.InvalidSealException refused = assertThrows(Seal.InvalidSealException.class,
         () -> seal.unseal("not a sealed value!", HEALTH, Seal.Use.ACCESS_TOKEN));
