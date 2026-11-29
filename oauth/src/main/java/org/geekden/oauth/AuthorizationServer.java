@@ -97,7 +97,8 @@ public final class AuthorizationServer {
     JsonObject request;
     try {
       request = Optional.ofNullable(context.body().asJsonObject()).orElseGet(JsonObject::new);
-    } catch (DecodeException e) {
+    } catch (DecodeException | ClassCastException e) {
+      // asJsonObject throws ClassCastException for JSON that is not an object, such as an array
       error(context, 400, "invalid_client_metadata", "The registration must be a JSON object.");
       return;
     }

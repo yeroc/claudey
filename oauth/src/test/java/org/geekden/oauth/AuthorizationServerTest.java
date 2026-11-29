@@ -218,6 +218,13 @@ class AuthorizationServerTest {
   }
 
   @Test
+  void refusesARegistrationThatIsJsonButNotAnObject() throws Exception {
+    for (String body : List.of("[1]", "\"x\"", "7")) {
+      assertError(server.postJson("/mcp/register", body), 400, "invalid_client_metadata");
+    }
+  }
+
+  @Test
   void handsTheSealedRequestToTheSignIn() throws Exception {
     HttpResponse<String> response = server.get(authorizeQuery(register(), REDIRECT_URI,
         CHALLENGE, "S256", CLIENT_STATE));
