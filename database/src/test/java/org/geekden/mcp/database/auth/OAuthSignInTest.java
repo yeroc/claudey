@@ -191,6 +191,23 @@ class OAuthSignInTest {
   }
 
   @Test
+  void testSignInToAMissingSqliteFileIsRefusedWithoutCreatingIt() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    String request = sealedRequest(server, register(server));
+    Path missing = Path.of("target/OAuthSignInTest-missing.db");
+    Files.deleteIfExists(missing);
+
+    HttpResponse<String> refused = postForm(URI.create(server.getString("authorization_endpoint")), Map.of(
+        "request", request,
+        "url", "jdbc:sqlite:" + missing));
+
+    assertThat("Should refuse the sign-in", refused.statusCode(), is(400));
+    assertThat("Should explain that the database file could not be opened",
+        refused.body(), containsString("Could not connect to the database: [SQLITE_CANTOPEN]"));
+    assertThat("Should not create the database file", Files.exists(missing), is(false));
+  }
+
+  @Test
   void testRefusedSignInLogsNoPasswordFromTheUrl() throws Exception {
     JsonObject server = authorizationServerMetadata();
     String request = sealedRequest(server, register(server));

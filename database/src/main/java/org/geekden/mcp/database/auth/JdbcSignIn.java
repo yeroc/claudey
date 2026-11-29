@@ -38,6 +38,10 @@ final class JdbcSignIn implements SignIn {
   private static final String URL = "url";
   private static final String USERNAME = "username";
   private static final String PASSWORD = "password";
+  /** sqlite-jdbc's connection property holding the SQLITE_OPEN_* flags to open the file with. */
+  private static final String SQLITE_OPEN_MODE = "open_mode";
+  /** SQLITE_OPEN_READWRITE without SQLITE_OPEN_CREATE: open an existing file only. */
+  private static final String SQLITE_OPEN_EXISTING = "2";
 
   @Override
   public void begin(RoutingContext context, AuthorizationRequest request) {
@@ -90,6 +94,10 @@ final class JdbcSignIn implements SignIn {
     if (!credentials.username().isEmpty()) {
       properties.setProperty("user", credentials.username());
       properties.setProperty("password", credentials.password());
+    }
+    // Signing in checks a database; a mistyped SQLite path must not create an empty one
+    if (credentials.url().startsWith("jdbc:sqlite:")) {
+      properties.setProperty(SQLITE_OPEN_MODE, SQLITE_OPEN_EXISTING);
     }
     // JDBC has no per-call timeout; drivers such as PostgreSQL's read this one
     DriverManager.setLoginTimeout(LOGIN_TIMEOUT_SECONDS);
