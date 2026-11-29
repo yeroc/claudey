@@ -108,7 +108,7 @@
             <maven.home>${maven.home}</maven.home>
           </systemPropertyVariables>
           <environmentVariables>
-            <!-- A fixed key, so tests do not log Seal's warning that it generated one -->
+            <!-- A fixed key, so tests do not log the warning that a key was generated -->
             <MCP_SEAL_KEY>pmEPOyp2fqyDhxu7539F3r//MnpwJXaP0+Y1L+NdcYo=</MCP_SEAL_KEY>
           </environmentVariables>
         </configuration>

@@ -1,6 +1,5 @@
 package org.geekden.oauth;
 
-import java.lang.System.Logger.Level;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
@@ -27,8 +26,6 @@ import io.vertx.core.json.JsonObject;
  */
 public final class Seal {
 
-  private static final System.Logger LOG = System.getLogger(Seal.class.getName());
-  private static final String KEY_VARIABLE = "MCP_SEAL_KEY";
   private static final String ALGORITHM = "AES/GCM/NoPadding";
   private static final int KEY_BYTES = 32;
   private static final int IV_BYTES = 12;
@@ -49,7 +46,7 @@ public final class Seal {
 
   private final SecretKeySpec key;
 
-  Seal(byte[] key) {
+  private Seal(byte[] key) {
     if (key.length != KEY_BYTES) {
       throw new IllegalArgumentException(
           "A seal key must be " + KEY_BYTES + " bytes, not " + key.length + ".");
@@ -58,20 +55,22 @@ public final class Seal {
   }
 
   /**
-   * Reads the key from the environment, falling back to a key generated for this process. Values
-   * sealed with a generated key stop working when the process restarts or another instance serves
-   * the request, so it suits local development only.
+   * A seal using the given AES-256 key, which every instance serving the same clients must share.
+   *
+   * @throws IllegalArgumentException if the key is not 32 bytes
    */
-  public static Seal fromEnvironment() {
-    String configured = System.getenv(KEY_VARIABLE);
-    if (configured == null || configured.isBlank()) {
-      LOG.log(Level.WARNING, "{0} is not set; sealing with a key generated for this process.",
-          KEY_VARIABLE);
-      byte[] generated = new byte[KEY_BYTES];
-      RANDOM.nextBytes(generated);
-      return new Seal(generated);
-    }
-    return new Seal(Base64.getDecoder().decode(configured));
+  public static Seal of(byte[] key) {
+    return new Seal(key);
+  }
+
+  /**
+   * A seal using a key generated for it alone. Values it seals stop working when the process
+   * restarts or another instance serves the request, so it suits local development only.
+   */
+  public static Seal ephemeral() {
+    byte[] generated = new byte[KEY_BYTES];
+    RANDOM.nextBytes(generated);
+    return new Seal(generated);
   }
 
   public String seal(String resource, Use use, Map<String, Object> payload, long lifetimeSeconds) {

@@ -40,7 +40,7 @@ class AuthorizationServerTest {
   private static final Pattern SEALED_REQUEST =
       Pattern.compile("name=\"request\" value=\"([^\"]+)\"");
 
-  private final Seal seal = new Seal(new byte[32]);
+  private final Seal seal = Seal.of(new byte[32]);
   private final FormSignIn signIn = new FormSignIn();
   private final AuthorizationServer authorization = new AuthorizationServer(seal, signIn, RESOURCE);
   private final LocalServer server = new LocalServer();
@@ -143,7 +143,7 @@ class AuthorizationServerTest {
 
     byte[] otherKey = new byte[32];
     otherKey[0] = 1;
-    Seal restartedSeal = new Seal(otherKey);
+    Seal restartedSeal = Seal.of(otherKey);
     try (LocalServer restarted = new LocalServer()) {
       new AuthorizationServer(restartedSeal, new FormSignIn(), RESOURCE).mount(restarted.router);
       restarted.start();

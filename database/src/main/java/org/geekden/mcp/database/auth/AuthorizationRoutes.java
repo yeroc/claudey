@@ -42,7 +42,7 @@ public class AuthorizationRoutes {
   @Produces
   @Singleton
   static Seal seal() {
-    return Seal.fromEnvironment();
+    return SealKey.seal(System.getenv(SealKey.VARIABLE));
   }
 
   void mount(@Observes Router router) {

@@ -17,7 +17,7 @@ class SealTest {
   private static final String MAIL = "/mcp/mail/corey@yeroc.ca";
   private static final long HOUR = 3600;
 
-  private final Seal seal = new Seal(new byte[32]);
+  private final Seal seal = Seal.of(new byte[32]);
 
   @Test
   void unsealsWhatItSealedForTheSameResourceAndUse() {
@@ -85,7 +85,7 @@ class SealTest {
   void refusesAValueSealedWithAnotherKey() {
     byte[] otherKey = new byte[32];
     otherKey[0] = 1;
-    String token = new Seal(otherKey).seal(HEALTH, Seal.Use.ACCESS_TOKEN, Map.of(), HOUR);
+    String token = Seal.of(otherKey).seal(HEALTH, Seal.Use.ACCESS_TOKEN, Map.of(), HOUR);
 
     Seal.InvalidSealException refused = assertThrows(Seal.InvalidSealException.class,
         () -> seal.unseal(token, HEALTH, Seal.Use.ACCESS_TOKEN));
@@ -94,10 +94,42 @@ class SealTest {
   }
 
   @Test
+  void unsealsWhatASealWithTheSameKeySealed() {
+    byte[] key = new byte[32];
+    key[0] = 7;
+    String token = Seal.of(key).seal(HEALTH, Seal.Use.ACCESS_TOKEN, Map.of("credential", "secret"),
+        HOUR);
+
+    assertThat("Should recover the payload with a seal made from the same key",
+        Seal.of(key.clone()).unseal(token, HEALTH, Seal.Use.ACCESS_TOKEN),
+        is(Map.of("credential", "secret")));
+  }
+
+  @Test
+  void ephemeralSealUnsealsWhatItSealed() {
+    Seal ephemeral = Seal.ephemeral();
+    String token = ephemeral.seal(HEALTH, Seal.Use.ACCESS_TOKEN, Map.of("credential", "secret"),
+        HOUR);
+
+    assertThat("Should recover the payload",
+        ephemeral.unseal(token, HEALTH, Seal.Use.ACCESS_TOKEN), is(Map.of("credential", "secret")));
+  }
+
+  @Test
+  void ephemeralSealsEachHaveTheirOwnKey() {
+    String token = Seal.ephemeral().seal(HEALTH, Seal.Use.ACCESS_TOKEN, Map.of(), HOUR);
+
+    Seal.InvalidSealException refused = assertThrows(Seal.InvalidSealException.class,
+        () -> Seal.ephemeral().unseal(token, HEALTH, Seal.Use.ACCESS_TOKEN));
+    assertThat("Should refuse a value another ephemeral seal sealed",
+        refused.getMessage(), is("Value was not sealed by this server."));
+  }
+
+  @Test
   void refusesAKeyThatIsNot32Bytes() {
     for (int length : new int[] {16, 24, 31, 33}) {
       IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-          () -> new Seal(new byte[length]));
+          () -> Seal.of(new byte[length]));
       assertThat("Should name the required and given lengths", refused.getMessage(),
           is("A seal key must be 32 bytes, not " + length + "."));
     }
