@@ -10,7 +10,7 @@ import java.util.Base64;
  * MCP_SEAL_KEY environment variable, or a key generated at startup when it is
  * not set, in which case tokens stop working when the server restarts.
  */
-final class SealKey {
+public final class SealKey {
 
   static final String VARIABLE = "MCP_SEAL_KEY";
 
@@ -20,8 +20,17 @@ final class SealKey {
   }
 
   /**
+   * Thrown when MCP_SEAL_KEY is set but is not a base64-encoded 32-byte key.
+   */
+  public static final class InvalidSealKeyException extends IllegalArgumentException {
+    public InvalidSealKeyException(String message, Throwable cause) {
+      super(message, cause);
+    }
+  }
+
+  /**
    * @param configured the value of MCP_SEAL_KEY, or null when it is not set
-   * @throws IllegalArgumentException if it is set but is not a base64-encoded 32-byte key
+   * @throws InvalidSealKeyException if it is set but is not a base64-encoded 32-byte key
    */
   static Seal seal(String configured) {
     if (configured == null || configured.isBlank()) {
@@ -31,7 +40,7 @@ final class SealKey {
     try {
       return Seal.of(Base64.getDecoder().decode(configured));
     } catch (IllegalArgumentException e) {
-      throw new IllegalArgumentException(VARIABLE + " must be a base64-encoded 32-byte key, such as "
+      throw new InvalidSealKeyException(VARIABLE + " must be a base64-encoded 32-byte key, such as "
           + "`openssl rand -base64 32` prints: " + e.getMessage(), e);
     }
   }

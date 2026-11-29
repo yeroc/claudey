@@ -1,6 +1,7 @@
 package org.geekden.mcp.cli;
 
 import io.quarkus.runtime.QuarkusBindException;
+import org.geekden.mcp.database.auth.SealKey;
 import org.junit.jupiter.api.Test;
 
 import java.net.BindException;
@@ -93,6 +94,19 @@ class ServeCommandTest {
     assertThat("Should name the port and suggest --port",
         stderr, is("Error: port 7432 is already in use on 127.0.0.1. "
             + "Choose another port with: serve --port <port>" + System.lineSeparator()));
+  }
+
+  @Test
+  void testInvalidSealKeyIsReported() throws Exception {
+    // Quarkus wraps a failure to create a bean while starting like this
+    Throwable failure = new RuntimeException("Failed to start quarkus",
+        new SealKey.InvalidSealKeyException("MCP_SEAL_KEY must be a base64-encoded 32-byte key",
+            new IllegalArgumentException("Illegal base64 character 21")));
+
+    String stderr = tapSystemErr(() -> ServeCommand.reportStartupFailure(failure));
+
+    assertThat("Should say what MCP_SEAL_KEY must be",
+        stderr, is("Error: MCP_SEAL_KEY must be a base64-encoded 32-byte key" + System.lineSeparator()));
   }
 
   @Test

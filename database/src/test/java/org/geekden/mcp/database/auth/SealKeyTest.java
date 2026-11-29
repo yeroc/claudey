@@ -39,7 +39,7 @@ class SealKeyTest {
   void keyOfTheWrongLengthIsRefusedNamingTheVariable() {
     String sixteenBytes = Base64.getEncoder().encodeToString(new byte[16]);
 
-    IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+    SealKey.InvalidSealKeyException refused = assertThrows(SealKey.InvalidSealKeyException.class,
         () -> SealKey.seal(sixteenBytes));
     assertThat("Should say what MCP_SEAL_KEY must be", refused.getMessage(),
         is("MCP_SEAL_KEY must be a base64-encoded 32-byte key, such as `openssl rand -base64 32` "
@@ -48,7 +48,7 @@ class SealKeyTest {
 
   @Test
   void keyThatIsNotBase64IsRefusedNamingTheVariable() {
-    IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+    SealKey.InvalidSealKeyException refused = assertThrows(SealKey.InvalidSealKeyException.class,
         () -> SealKey.seal("not base64!"));
     assertThat("Should say what MCP_SEAL_KEY must be", refused.getMessage(),
         startsWith("MCP_SEAL_KEY must be a base64-encoded 32-byte key, such as `openssl rand "

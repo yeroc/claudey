@@ -3,6 +3,7 @@ package org.geekden.mcp.cli;
 import io.quarkus.runtime.Quarkus;
 import io.quarkus.runtime.QuarkusBindException;
 import io.quarkus.runtime.util.ExceptionUtil;
+import org.geekden.mcp.database.auth.SealKey;
 import org.jboss.logging.Logger;
 import picocli.CommandLine;
 
@@ -99,14 +100,25 @@ public class ServeCommand implements Runnable {
    * Explain on stderr why the server could not start, when the user can fix it.
    * <p>
    * Quarkus logs startup failures, but in this application logs go only to a
-   * file, so a busy port would otherwise exit silently.
+   * file, so a busy port or an invalid MCP_SEAL_KEY would otherwise exit silently.
    *
    * @param failure why the application stopped, or null on a normal exit
    */
   public static void reportStartupFailure(Throwable failure) {
-    if (failure != null && ExceptionUtil.getRootCause(failure) instanceof QuarkusBindException bind) {
+    if (failure == null) {
+      return;
+    }
+    if (ExceptionUtil.getRootCause(failure) instanceof QuarkusBindException bind) {
       System.err.println("Error: port " + bind.getPort() + " is already in use on " + bind.getHost() + ". "
           + "Choose another port with: " + NAME + " --port <port>");
+      return;
+    }
+    // The invalid key is not the root cause: it carries the decoding error that made it invalid
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SealKey.InvalidSealKeyException invalidKey) {
+        System.err.println("Error: " + invalidKey.getMessage());
+        return;
+      }
     }
   }
 }
