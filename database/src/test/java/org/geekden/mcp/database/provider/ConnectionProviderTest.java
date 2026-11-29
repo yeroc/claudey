@@ -8,9 +8,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ConnectionProviderTest {
 
@@ -48,6 +60,88 @@ class ConnectionProviderTest {
     HikariDataSource second = provider.dataSourceFor(new DatabaseCredentials(url, "a", "bc"));
 
     assertThat("Different credentials should get their own pool", second, is(not(sameInstance(first))));
+  }
+
+  @Test
+  void poolsCreatedTogetherHaveDistinctNames() throws Exception {
+    int pools = 8;
+    ExecutorService executor = Executors.newFixedThreadPool(pools);
+    try {
+      CountDownLatch start = new CountDownLatch(1);
+      List<Future<String>> names = new ArrayList<>();
+      for (int i = 0; i < pools; i++) {
+        DatabaseCredentials credentials = new DatabaseCredentials(url, "user" + i, "");
+        names.add(executor.submit(() -> {
+          start.await();
+          return provider.dataSourceFor(credentials).getPoolName();
+        }));
+      }
+      start.countDown();
+
+      Set<String> distinct = new HashSet<>();
+      for (Future<String> name : names) {
+        distinct.add(name.get());
+      }
+      assertThat("Each pool should have its own name", distinct, hasSize(pools));
+    } finally {
+      executor.shutdown();
+    }
+  }
+
+  @Test
+  void credentialsAreThoseConfiguredWhenNotServingHttp() {
+    provider.configuredUrl = Optional.of(url);
+    provider.username = Optional.of("user");
+    provider.password = Optional.of("secret");
+
+    assertThat("Should connect with DB_URL, DB_USERNAME and DB_PASSWORD",
+        provider.credentials(), is(Optional.of(new DatabaseCredentials(url, "user", "secret"))));
+    assertThat("Should be configured", provider.isConfigured(), is(true));
+  }
+
+  @Test
+  void credentialsConfiguredWithoutUsernameOrPasswordHaveThemEmpty() {
+    provider.configuredUrl = Optional.of(url);
+    provider.username = Optional.empty();
+    provider.password = Optional.empty();
+
+    assertThat("Should connect with DB_URL alone",
+        provider.credentials(), is(Optional.of(new DatabaseCredentials(url, "", ""))));
+  }
+
+  @Test
+  void noCredentialsWithoutAConfiguredUrl() {
+    provider.username = Optional.empty();
+    provider.password = Optional.empty();
+    for (Optional<String> unset : List.of(Optional.<String>empty(), Optional.of(""))) {
+      provider.configuredUrl = unset;
+
+      assertThat("Should have no credentials", provider.credentials(), is(Optional.empty()));
+      assertThat("Should not be configured", provider.isConfigured(), is(false));
+    }
+  }
+
+  @Test
+  void connectionComesFromThePoolForTheCredentials() throws Exception {
+    provider.configuredUrl = Optional.of(url);
+    provider.username = Optional.empty();
+    provider.password = Optional.empty();
+
+    try (Connection connection = provider.produceConnection()) {
+      assertThat("Connection should be usable", connection.isValid(5), is(true));
+      assertThat("Connection should be borrowed from the pool for those credentials",
+          provider.dataSourceFor(new DatabaseCredentials(url, "", ""))
+              .getHikariPoolMXBean().getActiveConnections(), is(1));
+    }
+  }
+
+  @Test
+  void connectionWithoutCredentialsIsRefused() {
+    provider.configuredUrl = Optional.empty();
+
+    SQLException refused = assertThrows(SQLException.class, () -> provider.produceConnection());
+    assertThat("Should say there is no database to connect to", refused.getMessage(),
+        is("No database configured: set DB_URL, or sign in when serving HTTP"));
   }
 
   @Test
