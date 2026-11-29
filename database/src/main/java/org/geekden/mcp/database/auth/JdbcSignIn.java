@@ -3,6 +3,7 @@ package org.geekden.mcp.database.auth;
 import io.vertx.core.Handler;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.ext.web.RoutingContext;
+import org.geekden.mcp.database.config.JdbcUrl;
 import org.geekden.oauth.AuthorizationRequest;
 import org.geekden.oauth.AuthorizationServer;
 import org.geekden.oauth.Grant;
@@ -74,7 +75,9 @@ final class JdbcSignIn implements SignIn {
         connect(entered).close();
         LOG.infof("Database sign-in accepted for user '%s'", entered.username());
       } catch (SQLException e) {
-        LOG.infof("Database sign-in refused for user '%s': %s", entered.username(), e.getMessage());
+        // Drivers' messages may repeat the URL, with any password it carries
+        LOG.infof("Database sign-in refused for user '%s': %s", entered.username(),
+            JdbcUrl.masked(String.valueOf(e.getMessage())));
         page(context, 400, request, entered, "Could not connect to the database: " + e.getMessage());
         return;
       }

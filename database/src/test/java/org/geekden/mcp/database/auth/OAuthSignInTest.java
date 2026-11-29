@@ -29,8 +29,14 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -182,6 +188,45 @@ class OAuthSignInTest {
         refused.body(), containsString("value=\"someone\""));
     assertThat("Should never send the password back",
         refused.body(), not(containsString("secret-password")));
+  }
+
+  @Test
+  void testRefusedSignInLogsNoPasswordFromTheUrl() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    String request = sealedRequest(server, register(server));
+    List<String> logged = new CopyOnWriteArrayList<>();
+    Logger logger = Logger.getLogger(JdbcSignIn.class.getName());
+    Handler capture = new Handler() {
+      @Override
+      public void publish(LogRecord record) {
+        logged.add(record.getMessage() + " " + Arrays.toString(record.getParameters()));
+      }
+
+      @Override
+      public void flush() {
+      }
+
+      @Override
+      public void close() {
+      }
+    };
+    logger.addHandler(capture);
+    logger.setUseParentHandlers(false);
+    HttpResponse<String> refused;
+    try {
+      // No driver accepts this URL, and DriverManager's error message repeats it
+      refused = postForm(URI.create(server.getString("authorization_endpoint")), Map.of(
+          "request", request,
+          "url", "jdbc:postgres://bob:pwSECRET@localhost/db"));
+    } finally {
+      logger.removeHandler(capture);
+      logger.setUseParentHandlers(true);
+    }
+
+    assertThat("Should refuse the sign-in", refused.statusCode(), is(400));
+    assertThat("Should log the refusal with the URL, its password masked", logged,
+        hasItem(allOf(containsString("refused"), containsString("jdbc:postgres://bob:***@localhost/db"))));
+    assertThat("Should not log the password", logged, everyItem(not(containsString("pwSECRET"))));
   }
 
   @Test
