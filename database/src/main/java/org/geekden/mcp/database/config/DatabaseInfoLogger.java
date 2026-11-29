@@ -33,7 +33,7 @@ public class DatabaseInfoLogger {
     }
 
     try {
-      LOG.info("Database URL: " + maskPassword(config.getJdbcUrl().orElse("not set")));
+      LOG.info("Database URL: " + JdbcUrl.masked(config.getJdbcUrl().orElse("not set")));
 
       try (Connection conn = connection.get()) {
         DatabaseMetaData metaData = conn.getMetaData();
@@ -48,16 +48,5 @@ public class DatabaseInfoLogger {
     } catch (Exception e) {
       LOG.error("Failed to get database info: " + e.getMessage(), e);
     }
-  }
-
-  /**
-   * Mask password in JDBC URL for logging.
-   */
-  private String maskPassword(String url) {
-    if (url == null) {
-      return "null";
-    }
-    // Simple masking - replace password parameter values
-    return url.replaceAll("([?&]password=)[^&]*", "$1***");
   }
 }

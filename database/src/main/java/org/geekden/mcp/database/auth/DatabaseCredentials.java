@@ -1,5 +1,7 @@
 package org.geekden.mcp.database.auth;
 
+import org.geekden.mcp.database.config.JdbcUrl;
+
 import java.util.Map;
 
 /**
@@ -34,10 +36,10 @@ public record DatabaseCredentials(String url, String username, String password) 
   }
 
   /**
-   * Hide the password so credentials can be logged safely.
+   * Hide the password, and any password in the URL, so credentials can be logged safely.
    */
   @Override
   public String toString() {
-    return "DatabaseCredentials[url=" + url + ", username=" + username + "]";
+    return "DatabaseCredentials[url=" + JdbcUrl.masked(url) + ", username=" + username + "]";
   }
 }

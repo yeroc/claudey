@@ -14,6 +14,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import org.geekden.mcp.database.auth.AccessTokenIdentityProvider;
 import org.geekden.mcp.database.auth.DatabaseCredentials;
+import org.geekden.mcp.database.config.JdbcUrl;
 import org.jboss.logging.Logger;
 
 import java.nio.ByteBuffer;
@@ -84,21 +85,6 @@ public class ConnectionProvider {
   private final Map<String, HikariDataSource> requestDataSources = new ConcurrentHashMap<>();
 
   /**
-   * Sanitize JDBC URL for logging by removing embedded credentials.
-   * Replaces user:password@host with ***:***@host to prevent credential leaks.
-   *
-   * @param url The JDBC URL to sanitize
-   * @return Sanitized URL safe for logging
-   */
-  private String sanitizeUrl(String url) {
-    if (url == null) {
-      return null;
-    }
-    // Match pattern: ://username:password@ and replace with ://***:***@
-    return url.replaceAll("://[^:@]+:[^@]+@", "://***:***@");
-  }
-
-  /**
    * Whether connections can be requested: always in HTTP mode (each request
    * brings its own credentials), otherwise only when DB_URL is set.
    */
@@ -161,7 +147,7 @@ public class ConnectionProvider {
   private HikariDataSource createDataSource(String url, Optional<String> username, Optional<String> password,
       String name) {
     LOG.info("=== Initializing HikariCP connection pool ===");
-    LOG.info("Database URL: " + sanitizeUrl(url));
+    LOG.info("Database URL: " + JdbcUrl.masked(url));
     LOG.info("Pool name: " + name);
     LOG.info("Max pool size: " + maximumPoolSize);
 
