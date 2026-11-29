@@ -99,8 +99,9 @@ final class JdbcSignIn implements SignIn {
     if (credentials.url().startsWith("jdbc:sqlite:")) {
       properties.setProperty(SQLITE_OPEN_MODE, SQLITE_OPEN_EXISTING);
     }
-    // JDBC has no per-call timeout; drivers such as PostgreSQL's read this one
-    DriverManager.setLoginTimeout(LOGIN_TIMEOUT_SECONDS);
+    // JDBC has no standard per-connection login timeout; PostgreSQL's driver reads this
+    // property, in seconds, without changing DriverManager's timeout for the whole JVM
+    properties.setProperty("loginTimeout", String.valueOf(LOGIN_TIMEOUT_SECONDS));
     return DriverManager.getConnection(credentials.url(), properties);
   }
 
