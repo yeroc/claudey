@@ -26,10 +26,12 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +79,10 @@ class OAuthSignInTest {
   private static final String CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
   private static final Pattern SEALED_REQUEST =
       Pattern.compile("name=\"request\" value=\"([^\"]+)\"");
+  private static final Pattern STYLE_ELEMENT =
+      Pattern.compile("<style>(.*?)</style>", Pattern.DOTALL);
+  private static final Pattern CONTENT_SECURITY_POLICY = Pattern.compile(
+      "default-src 'none'; style-src 'sha256-([A-Za-z0-9+/=]+)'; frame-ancestors 'none'; base-uri 'none'");
   private static final Pattern RESOURCE_METADATA =
       Pattern.compile("resource_metadata=\"([^\"]+)\"");
 
@@ -340,6 +346,29 @@ class OAuthSignInTest {
   }
 
   @Test
+  void testSignInPagesAllowOnlyTheirOwnStyles() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    HttpResponse<String> form = signInPage(server, register(server), REDIRECT_URI);
+    HttpResponse<String> expired = postForm(URI.create(server.getString("authorization_endpoint")),
+        Map.of("request", "forged"));
+
+    for (HttpResponse<String> page : List.of(form, expired)) {
+      String policy = page.headers().firstValue("Content-Security-Policy").orElse("");
+      Matcher allowedStyle = CONTENT_SECURITY_POLICY.matcher(policy);
+      assertThat("Should allow nothing but the page's own style element: " + policy,
+          allowedStyle.matches(), is(true));
+      Matcher style = STYLE_ELEMENT.matcher(page.body());
+      assertThat("Page should have a style element", style.find(), is(true));
+      String styleHash = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
+          .digest(style.group(1).getBytes(StandardCharsets.UTF_8)));
+      assertThat("Should allow the style element by the hash of its text",
+          allowedStyle.group(1), is(styleHash));
+      assertThat("Should not let the browser guess the content type",
+          page.headers().firstValue("X-Content-Type-Options").orElse(""), is("nosniff"));
+    }
+  }
+
+  @Test
   void testSignInWithForgedRequestIsRefused() throws Exception {
     JsonObject server = authorizationServerMetadata();
 
@@ -538,6 +567,18 @@ class OAuthSignInTest {
 
   /** Opens the authorization endpoint for the redirect URI, returning the sign-in form shown. */
   private String signInForm(JsonObject server, String clientId, String redirectUri) throws Exception {
+    HttpResponse<String> form = signInPage(server, clientId, redirectUri);
+    assertThat("Should show the sign-in form: " + form.body(), form.statusCode(), is(200));
+    assertThat("Should be an HTML page",
+        form.headers().firstValue("Content-Type").orElse(""), startsWith("text/html"));
+    assertThat("Should ask for the JDBC URL, username and password", form.body(), allOf(
+        containsString("name=\"url\""), containsString("name=\"username\""), containsString("name=\"password\"")));
+    return form.body();
+  }
+
+  /** Opens the authorization endpoint for the redirect URI, returning the response. */
+  private HttpResponse<String> signInPage(JsonObject server, String clientId, String redirectUri)
+      throws Exception {
     Map<String, String> query = new LinkedHashMap<>();
     query.put("response_type", "code");
     query.put("client_id", clientId);
@@ -547,14 +588,8 @@ class OAuthSignInTest {
     query.put("state", CLIENT_STATE);
     URI authorize = URI.create(server.getString("authorization_endpoint") + "?" + formEncode(query));
 
-    HttpResponse<String> form = HTTP.send(HttpRequest.newBuilder(authorize).GET().build(),
+    return HTTP.send(HttpRequest.newBuilder(authorize).GET().build(),
         HttpResponse.BodyHandlers.ofString());
-    assertThat("Should show the sign-in form: " + form.body(), form.statusCode(), is(200));
-    assertThat("Should be an HTML page",
-        form.headers().firstValue("Content-Type").orElse(""), startsWith("text/html"));
-    assertThat("Should ask for the JDBC URL, username and password", form.body(), allOf(
-        containsString("name=\"url\""), containsString("name=\"username\""), containsString("name=\"password\"")));
-    return form.body();
   }
 
   /** The input element named so on the page. */

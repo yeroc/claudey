@@ -11,9 +11,13 @@ import org.geekden.oauth.Seal;
 import org.geekden.oauth.SignIn;
 import org.jboss.logging.Logger;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.Base64;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -42,6 +46,24 @@ final class JdbcSignIn implements SignIn {
   private static final String SQLITE_OPEN_MODE = "open_mode";
   /** SQLITE_OPEN_READWRITE without SQLITE_OPEN_CREATE: open an existing file only. */
   private static final String SQLITE_OPEN_EXISTING = "2";
+
+  /** The text of the pages' style element. */
+  private static final String STYLE = """
+      body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.4; }
+      label { display: block; margin: 1rem 0; }
+      input[type=text], input[type=password] { display: block; width: 100%; box-sizing: border-box; padding: .5rem; margin-top: .25rem; font-size: 1rem; }
+      button { padding: .5rem 1.25rem; font-size: 1rem; }
+      .hint { color: #666; font-size: .9em; }
+      .problem { color: #b00020; }
+      """;
+
+  /**
+   * Lets the pages load nothing and run no script, applying only their own style element, named
+   * by its hash. Leaves out form-action: browsers apply it to the redirect that follows the
+   * form's submission, which would stop the user being sent back to the client.
+   */
+  private static final String CONTENT_SECURITY_POLICY = "default-src 'none'; style-src '"
+      + sha256(STYLE) + "'; frame-ancestors 'none'; base-uri 'none'";
 
   @Override
   public void begin(RoutingContext context, AuthorizationRequest request) {
@@ -164,6 +186,8 @@ final class JdbcSignIn implements SignIn {
         .putHeader(HttpHeaders.CACHE_CONTROL, "no-store")
         .putHeader("X-Frame-Options", "DENY")
         .putHeader("Referrer-Policy", "no-referrer")
+        .putHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+        .putHeader("X-Content-Type-Options", "nosniff")
         .end("""
             <!doctype html>
             <html lang="en">
@@ -171,21 +195,24 @@ final class JdbcSignIn implements SignIn {
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Connect to a database</title>
-            <style>
-              body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.4; }
-              label { display: block; margin: 1rem 0; }
-              input[type=text], input[type=password] { display: block; width: 100%%; box-sizing: border-box; padding: .5rem; margin-top: .25rem; font-size: 1rem; }
-              button { padding: .5rem 1.25rem; font-size: 1rem; }
-              .hint { color: #666; font-size: .9em; }
-              .problem { color: #b00020; }
-            </style>
+            <style>%s</style>
             </head>
             <body>
             <h1>Connect to a database</h1>
             %s
             </body>
             </html>
-            """.formatted(body));
+            """.formatted(STYLE, body));
+  }
+
+  /** The CSP source naming the text by its SHA-256 hash, as {@code sha256-<base64>}. */
+  private static String sha256(String text) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+      return "sha256-" + Base64.getEncoder().encodeToString(digest);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is unavailable", e);
+    }
   }
 
   private static String escape(String text) {
