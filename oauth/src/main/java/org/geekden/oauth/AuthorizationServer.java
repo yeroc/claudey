@@ -149,6 +149,15 @@ public final class AuthorizationServer {
           "redirect_uri does not match the client's registration.");
       return;
     }
+    String responseType = query(context, "response_type");
+    if (responseType == null) {
+      error(context, 400, "invalid_request", "response_type is required.");
+      return;
+    }
+    if (!"code".equals(responseType)) {
+      error(context, 400, "unsupported_response_type", "The only supported response_type is code.");
+      return;
+    }
 
     Map<String, Object> state = new LinkedHashMap<>();
     state.put(REDIRECT_URI, redirectUri);

@@ -364,6 +364,22 @@ class AuthorizationServerTest {
   }
 
   @Test
+  void refusesAnAuthorizationForAResponseTypeOtherThanCode() throws Exception {
+    String query = authorizeQuery(register(), REDIRECT_URI, CHALLENGE, "S256", CLIENT_STATE)
+        .replace("response_type=code", "response_type=token");
+
+    assertError(server.get(query), 400, "unsupported_response_type");
+  }
+
+  @Test
+  void refusesAnAuthorizationWithoutAResponseType() throws Exception {
+    String query = authorizeQuery(register(), REDIRECT_URI, CHALLENGE, "S256", CLIENT_STATE)
+        .replace("response_type=code&", "");
+
+    assertError(server.get(query), 400, "invalid_request");
+  }
+
+  @Test
   void redirectsTheSignedInUserBackWithACodeAndTheClientsState() throws Exception {
     HttpResponse<String> response = signIn("corey");
 
