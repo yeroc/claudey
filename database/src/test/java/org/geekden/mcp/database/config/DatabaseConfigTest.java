@@ -2,6 +2,7 @@ package org.geekden.mcp.database.config;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import org.geekden.mcp.database.provider.ConnectionProvider;
 import org.junit.jupiter.api.Test;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -15,6 +16,9 @@ class DatabaseConfigTest {
 
   @Inject
   DatabaseConfig config;
+
+  @Inject
+  ConnectionProvider connectionProvider;
 
   @Test
   void testConfigInjection() {
@@ -34,6 +38,6 @@ class DatabaseConfigTest {
     // This test will fail if DB_URL is not set, which is expected
     // In CI, we'll set test environment variables
     assertThat("JDBC URL should be configured via application.properties",
-        config.getJdbcUrl(), is(notNullValue()));
+        connectionProvider.isConfigured(), is(true));
   }
 }
