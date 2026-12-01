@@ -2,7 +2,7 @@ package org.geekden.mcp.cli;
 
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
-import org.geekden.mcp.database.config.DatabaseConfig;
+import org.geekden.mcp.database.provider.ConnectionProvider;
 import org.geekden.mcp.database.service.IntrospectionService;
 import org.jboss.logging.Logger;
 import picocli.CommandLine;
@@ -46,7 +46,7 @@ public class IntrospectCommand implements Callable<Integer> {
   Instance<Connection> connection;
 
   @Inject
-  DatabaseConfig config;
+  ConnectionProvider connectionProvider;
 
   @Inject
   IntrospectionService introspectionService;
@@ -57,7 +57,7 @@ public class IntrospectCommand implements Callable<Integer> {
   @Override
   public Integer call() {
     // Check database configuration
-    if (!config.isConfigured()) {
+    if (!connectionProvider.isConfigured()) {
       output.printErr("Error: Database not configured.");
       output.printErr("Set DB_URL, DB_USERNAME, and DB_PASSWORD environment variables.");
       return 1;

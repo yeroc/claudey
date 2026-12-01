@@ -2,25 +2,49 @@ package org.geekden.mcp.database.provider;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Inject;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
+import org.geekden.mcp.database.auth.AccessTokenIdentityProvider;
+import org.geekden.mcp.database.auth.DatabaseCredentials;
+import org.geekden.mcp.database.config.JdbcUrl;
 import org.jboss.logging.Logger;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * CDI producer for database connections using HikariCP connection pool.
  * <p>
  * Provides connections via HikariCP with efficient connection pooling
  * and lifecycle management.
+ * <p>
+ * Connections are opened with the {@link #credentials()} of the moment, which
+ * depend on how the server was launched:
+ * <ul>
+ *   <li>stdio and CLI modes: those configured by DB_URL/DB_USERNAME/DB_PASSWORD</li>
+ *   <li>HTTP mode ({@code serve}): those carried by the bearer token of the HTTP
+ *       request being served</li>
+ * </ul>
+ * Each set of credentials has its own pool, shared by every connection opened with them.
  */
 @ApplicationScoped
 public class ConnectionProvider {
@@ -52,55 +76,93 @@ public class ConnectionProvider {
   @ConfigProperty(name = "hikari.pool-name", defaultValue = "DatabaseConnectionPool")
   String poolName;
 
-  private HikariDataSource dataSource;
+  @ConfigProperty(name = "quarkus.http.host-enabled")
+  boolean servesHttp;
+
+  @Inject
+  Instance<SecurityIdentity> identity;
+
+  /** Pools keyed by {@link #poolKey} so the map holds no plaintext passwords. */
+  private final Map<String, HikariDataSource> dataSources = new ConcurrentHashMap<>();
+
+  /** Numbers the pools, so each has its own name. */
+  private final AtomicInteger poolNumber = new AtomicInteger();
 
   /**
-   * Sanitize JDBC URL for logging by removing embedded credentials.
-   * Replaces user:password@host with ***:***@host to prevent credential leaks.
+   * The credentials connections are opened with now: in HTTP mode those the
+   * current request's access token carries, otherwise those configured by
+   * DB_URL/DB_USERNAME/DB_PASSWORD.
    *
-   * @param url The JDBC URL to sanitize
-   * @return Sanitized URL safe for logging
+   * @return the credentials, or empty when there is no database to connect to,
+   *     such as when DB_URL is not set or outside an HTTP request
    */
-  private String sanitizeUrl(String url) {
-    if (url == null) {
-      return null;
+  public Optional<DatabaseCredentials> credentials() {
+    if (servesHttp) {
+      return AccessTokenIdentityProvider.credentialsOf(identity.get());
     }
-    // Match pattern: ://username:password@ and replace with ://***:***@
-    return url.replaceAll("://[^:@]+:[^@]+@", "://***:***@");
+    return configuredUrl.filter(url -> !url.isEmpty())
+        .map(url -> new DatabaseCredentials(url, username.orElse(""), password.orElse("")));
   }
 
   /**
-   * Initialize HikariCP DataSource with configuration.
-   * Internal method - not exposed as CDI bean to avoid conflicts.
+   * Whether there is a database to connect to now (see {@link #credentials()}).
    */
-  private synchronized void initializeDataSource() throws SQLException {
-    if (dataSource == null) {
-      String url = configuredUrl.orElseThrow(() ->
-          new SQLException("No database URL configured (set DB_URL environment variable)")
-      );
+  public boolean isConfigured() {
+    return credentials().isPresent();
+  }
 
-      LOG.info("=== Initializing HikariCP connection pool ===");
-      LOG.info("Database URL: " + sanitizeUrl(url));
-      LOG.info("Pool name: " + poolName);
-      LOG.info("Max pool size: " + maximumPoolSize);
+  /**
+   * Pool for the given credentials, shared by every connection opened with them.
+   */
+  HikariDataSource dataSourceFor(DatabaseCredentials credentials) {
+    return dataSources.computeIfAbsent(poolKey(credentials),
+        key -> createDataSource(credentials, poolName + "-" + poolNumber.incrementAndGet()));
+  }
 
-      HikariConfig config = new HikariConfig();
-      config.setJdbcUrl(url);
-
-      // Set credentials if provided
-      if (username.isPresent()) {
-        config.setUsername(username.get());
-        config.setPassword(password.orElse(""));
-      }
-
-      // Configure pool settings
-      config.setMaximumPoolSize(maximumPoolSize);
-      config.setPoolName(poolName);
-
-      dataSource = new HikariDataSource(config);
-      LOG.info("HikariCP connection pool initialized successfully");
-      LOG.info("==========================================");
+  /**
+   * SHA-256 hex digest identifying a set of credentials. Each part is prefixed
+   * with its length, so ("ab", "c") and ("a", "bc") give different keys.
+   */
+  static String poolKey(DatabaseCredentials credentials) {
+    MessageDigest digest;
+    try {
+      digest = MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is unavailable", e);
     }
+    for (String part : List.of(credentials.url(), credentials.username(), credentials.password())) {
+      byte[] bytes = part.getBytes(StandardCharsets.UTF_8);
+      digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+      digest.update(bytes);
+    }
+    return HexFormat.of().formatHex(digest.digest());
+  }
+
+  private HikariDataSource createDataSource(DatabaseCredentials credentials, String name) {
+    LOG.info("=== Initializing HikariCP connection pool ===");
+    LOG.info("Database URL: " + JdbcUrl.masked(credentials.url()));
+    LOG.info("Pool name: " + name);
+    LOG.info("Max pool size: " + maximumPoolSize);
+
+    HikariConfig config = new HikariConfig();
+    config.setJdbcUrl(credentials.url());
+
+    // Set credentials if provided
+    if (!credentials.username().isEmpty()) {
+      config.setUsername(credentials.username());
+      config.setPassword(credentials.password());
+    }
+
+    // Configure pool settings
+    config.setMaximumPoolSize(maximumPoolSize);
+    // Most sessions never query, so idle connections close after idleTimeout rather than staying open
+    config.setMinimumIdle(0);
+    config.setPoolName(name);
+
+    HikariDataSource created = new HikariDataSource(config);
+    LOG.info("HikariCP connection pool initialized successfully");
+    LOG.info("==========================================");
+    return created;
   }
 
   /**
@@ -115,21 +177,23 @@ public class ConnectionProvider {
   @Produces
   @Dependent
   public Connection produceConnection() throws SQLException {
-    initializeDataSource();
-    LOG.debug("Requesting connection from HikariCP pool '" + poolName + "'");
-    Connection conn = dataSource.getConnection();
+    DatabaseCredentials credentials = credentials().orElseThrow(() ->
+        new SQLException("No database configured: set DB_URL, or sign in when serving HTTP"));
+    HikariDataSource source = dataSourceFor(credentials);
+    LOG.debug("Requesting connection from HikariCP pool '" + source.getPoolName() + "'");
+    Connection conn = source.getConnection();
     LOG.debug("Connection obtained successfully (hashCode=" + System.identityHashCode(conn) + ")");
     return conn;
   }
 
   /**
-   * Cleanup method to properly close the HikariCP DataSource on shutdown.
+   * Cleanup method to properly close the HikariCP DataSources on shutdown.
    */
   @PreDestroy
   public void cleanup() {
-    if (dataSource != null && !dataSource.isClosed()) {
-      LOG.info("Closing HikariCP connection pool");
-      dataSource.close();
+    if (!dataSources.isEmpty()) {
+      LOG.info("Closing HikariCP connection pools");
     }
+    dataSources.values().forEach(HikariDataSource::close);
   }
 }

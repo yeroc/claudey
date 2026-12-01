@@ -17,6 +17,14 @@
       <artifactId>HikariCP</artifactId>
     </dependency>
     <dependency>
+      <groupId>org.geekden</groupId>
+      <artifactId>mcp-oauth</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkiverse.mcp</groupId>
+      <artifactId>quarkus-mcp-server-http</artifactId>
+    </dependency>
+    <dependency>
       <groupId>io.quarkiverse.mcp</groupId>
       <artifactId>quarkus-mcp-server-stdio</artifactId>
     </dependency>
@@ -27,6 +35,10 @@
     <dependency>
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-picocli</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-security</artifactId>
     </dependency>
 
     <!-- Runtime Dependencies -->
@@ -63,6 +75,11 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <groupId>io.quarkiverse.mcp</groupId>
+      <artifactId>quarkus-mcp-server-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>uk.org.webcompere</groupId>
       <artifactId>system-stubs-jupiter</artifactId>
       <scope>test</scope>
@@ -90,6 +107,10 @@
             <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
             <maven.home>${maven.home}</maven.home>
           </systemPropertyVariables>
+          <environmentVariables>
+            <!-- A fixed key, so tests do not log the warning that a key was generated -->
+            <MCP_SEAL_KEY>pmEPOyp2fqyDhxu7539F3r//MnpwJXaP0+Y1L+NdcYo=</MCP_SEAL_KEY>
+          </environmentVariables>
         </configuration>
       </plugin>
     </plugins>

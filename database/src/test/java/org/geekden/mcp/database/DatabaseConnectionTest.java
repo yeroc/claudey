@@ -6,7 +6,9 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
-import org.geekden.mcp.database.config.DatabaseConfig;
+import org.geekden.mcp.database.auth.DatabaseCredentials;
+import org.geekden.mcp.database.config.JdbcUrl;
+import org.geekden.mcp.database.provider.ConnectionProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 
@@ -31,7 +33,7 @@ class DatabaseConnectionTest {
   Instance<Connection> connectionInstance;
 
   @Inject
-  DatabaseConfig config;
+  ConnectionProvider connectionProvider;
 
   @Test
   void testConnectionInjection() {
@@ -44,8 +46,9 @@ class DatabaseConnectionTest {
   void testDatabaseConnection() throws Exception {
     // Print configuration for visibility
     System.out.println("=== Database Configuration ===");
-    System.out.println("DB_URL: " + config.getJdbcUrl().orElse("not set"));
-    System.out.println("DB_USERNAME: " + config.getUsername().map(u -> u.substring(0, Math.min(u.length(), 3)) + "***").orElse("not set"));
+    DatabaseCredentials credentials = connectionProvider.credentials().orElseThrow();
+    System.out.println("DB_URL: " + JdbcUrl.masked(credentials.url()));
+    System.out.println("DB_USERNAME: " + credentials.username().substring(0, Math.min(credentials.username().length(), 3)) + "***");
 
     try (Connection conn = connectionInstance.get()) {
       assertThat("Connection should not be null",
