@@ -12,7 +12,6 @@ import org.geekden.mcp.database.service.SqlExecutionService;
 import org.jboss.logging.Logger;
 
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 
 /**
  * MCP Tools for database access.
@@ -58,18 +57,7 @@ public class DatabaseMcpTools {
       }
 
       try (Connection conn = connection.get()) {
-        DatabaseMetaData metaData = conn.getMetaData();
-
-        if (schema == null) {
-          // List all schemas
-          return introspectionService.listSchemas(metaData);
-        } else if (table == null) {
-          // List tables in schema
-          return introspectionService.listTables(metaData, schema);
-        } else {
-          // Show table details
-          return introspectionService.describeTable(metaData, schema, table);
-        }
+        return introspectionService.introspect(conn.getMetaData(), schema, table);
       }
     } catch (Exception e) {
       LOG.error("Error during introspection", e);

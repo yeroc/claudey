@@ -65,11 +65,18 @@ class DatabaseMcpToolsIntrospectionTest {
 
   @Test
   void testIntrospectNonExistentTable() {
-    // Test with a table that doesn't exist
-    String result = mcpTools.introspect(null, "nonexistent_table");
+    String result = mcpTools.introspect("main", "nonexistent_table");
 
-    // Should return "Table not found" or "No schemas found" for SQLite
-    assertThat("Should handle non-existent table gracefully", result, not(emptyString()));
+    assertThat("Should report the table as not found", result,
+        containsString("Table not found: main.nonexistent_table"));
+  }
+
+  @Test
+  void testIntrospectTableWithoutSchemaIsRejected() {
+    String result = mcpTools.introspect(null, "users");
+
+    assertThat("Should explain that a schema is required", result,
+        containsString("Schema name is required when table name is specified"));
   }
 
   @Test

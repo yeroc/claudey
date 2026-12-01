@@ -65,6 +65,19 @@ class IntrospectCommandTest {
   }
 
   @Test
+  void testCliIntrospectTableWithoutSchemaFails() {
+    // Positional arguments always fill the schema first, so set the fields directly
+    command.schema = null;
+    command.table = "users";
+
+    int exitCode = command.call();
+
+    assertThat("Should fail with exit code 1", exitCode, is(1));
+    assertThat("Should explain that a schema is required", output.getStderr(),
+        containsString("Schema name is required when table name is specified"));
+  }
+
+  @Test
   void testCliIntrospectNonExistentTableSucceeds() {
     int exitCode = execute("main", "nonexistent_table");
     assertThat("Should succeed with exit code 0", exitCode, is(0));

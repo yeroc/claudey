@@ -31,6 +31,29 @@ public class IntrospectionService {
   DialectFactory dialectFactory;
 
   /**
+   * Introspect at the level the arguments select: all schemas, the tables in
+   * a schema, or the structure of one table.
+   *
+   * @param metaData Database metadata
+   * @param schema   Schema name, or null for all schemas
+   * @param table    Table name, or null for all tables; requires a schema
+   * @return Formatted introspection result
+   * @throws IllegalArgumentException if a table is given without a schema
+   */
+  public String introspect(DatabaseMetaData metaData, String schema, String table) throws SQLException {
+    if (table != null) {
+      if (schema == null) {
+        throw new IllegalArgumentException("Schema name is required when table name is specified");
+      }
+      return describeTable(metaData, schema, table);
+    }
+    if (schema != null) {
+      return listTables(metaData, schema);
+    }
+    return listSchemas(metaData);
+  }
+
+  /**
    * List all schemas in the database.
    *
    * @param metaData Database metadata
