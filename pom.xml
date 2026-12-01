@@ -25,6 +25,7 @@
     <compiler-plugin.version>3.16.0</compiler-plugin.version>
     <surefire-plugin.version>3.6.1</surefire-plugin.version>
     <dependency-plugin.version>3.11.0</dependency-plugin.version>
+    <versions-plugin.version>2.25.3</versions-plugin.version>
     
     <hikari.version>7.1.0</hikari.version>
     <postgresql.version>42.7.15</postgresql.version>
@@ -144,6 +145,17 @@
           <artifactId>quarkus-maven-plugin</artifactId>
           <version>${quarkus.platform.version}</version>
           <extensions>true</extensions>
+        </plugin>
+        <plugin>
+          <groupId>org.codehaus.mojo</groupId>
+          <artifactId>versions-maven-plugin</artifactId>
+          <version>${versions-plugin.version}</version>
+          <configuration>
+            <!-- Offer a release as an update only once it has been published for 14 days.
+                 Broken or compromised releases are usually found and pulled within that time,
+                 before we adopt them. -->
+            <minimumReleaseAge>14</minimumReleaseAge>
+          </configuration>
         </plugin>
       </plugins>
     </pluginManagement>
