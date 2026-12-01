@@ -6,7 +6,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import org.geekden.mcp.database.config.DatabaseConfig;
-import org.geekden.mcp.database.provider.ConnectionProvider;
 import org.geekden.mcp.database.service.IntrospectionService;
 import org.geekden.mcp.database.service.SqlExecutionService;
 import org.jboss.logging.Logger;
@@ -29,9 +28,6 @@ public class DatabaseMcpTools {
   DatabaseConfig config;
 
   @Inject
-  ConnectionProvider connectionProvider;
-
-  @Inject
   IntrospectionService introspectionService;
 
   @Inject
@@ -51,14 +47,8 @@ public class DatabaseMcpTools {
       @ToolArg(description = "Schema name (optional)", required = false) String schema,
       @ToolArg(description = "Table name (optional, requires schema)", required = false) String table) {
 
-    try {
-      if (!connectionProvider.isConfigured()) {
-        return "Error: Database not configured. Set DB_URL, DB_USERNAME, and DB_PASSWORD environment variables.";
-      }
-
-      try (Connection conn = connection.get()) {
-        return introspectionService.introspect(conn.getMetaData(), schema, table);
-      }
+    try (Connection conn = connection.get()) {
+      return introspectionService.introspect(conn.getMetaData(), schema, table);
     } catch (Exception e) {
       LOG.error("Error during introspection", e);
       return "Error: " + e.getMessage();
@@ -78,15 +68,8 @@ public class DatabaseMcpTools {
       @ToolArg(description = "Page number for paginated results (default: 1)",
                required = false, defaultValue = "1") int page) {
 
-    try {
-      if (!connectionProvider.isConfigured()) {
-        return "Error: Database not configured. Set DB_URL, DB_USERNAME, and DB_PASSWORD environment variables.";
-      }
-
-      try (Connection conn = connection.get()) {
-        return sqlExecutionService.executeQuery(conn, query, page, config.getPageSize());
-      }
-
+    try (Connection conn = connection.get()) {
+      return sqlExecutionService.executeQuery(conn, query, page, config.getPageSize());
     } catch (Exception e) {
       LOG.error("Error executing SQL", e);
       return "Error: " + e.getMessage();

@@ -5,6 +5,8 @@ import jakarta.inject.Inject;
 import org.geekden.mcp.database.provider.ConnectionProvider;
 import org.junit.jupiter.api.Test;
 
+import java.util.Optional;
+
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
@@ -34,10 +36,10 @@ class DatabaseConfigTest {
   }
 
   @Test
-  void testIsConfigured() {
+  void testCredentialsAreConfigured() {
     // This test will fail if DB_URL is not set, which is expected
     // In CI, we'll set test environment variables
     assertThat("JDBC URL should be configured via application.properties",
-        connectionProvider.isConfigured(), is(true));
+        connectionProvider.credentials(), is(not(Optional.empty())));
   }
 }

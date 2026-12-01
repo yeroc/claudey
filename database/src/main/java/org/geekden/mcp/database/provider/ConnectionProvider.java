@@ -6,6 +6,7 @@ import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.inject.CreationException;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
@@ -105,13 +106,6 @@ public class ConnectionProvider {
   }
 
   /**
-   * Whether there is a database to connect to now (see {@link #credentials()}).
-   */
-  public boolean isConfigured() {
-    return credentials().isPresent();
-  }
-
-  /**
    * Pool for the given credentials, shared by every connection opened with them.
    */
   HikariDataSource dataSourceFor(DatabaseCredentials credentials) {
@@ -171,17 +165,27 @@ public class ConnectionProvider {
    * Returns a connection from the connection pool. Connections should be
    * properly closed by the caller to return them to the pool.
    *
+   * Failures are thrown as {@link CreationException}, whose message callers can
+   * show as it is: CDI passes it on unchanged, while it would wrap a checked
+   * exception in one whose message starts with the wrapped exception's type.
+   *
    * @return A database connection from the pool
-   * @throws SQLException if connection cannot be obtained
+   * @throws CreationException if there is no database to connect to, or the
+   *     pool cannot provide a connection
    */
   @Produces
   @Dependent
-  public Connection produceConnection() throws SQLException {
+  public Connection produceConnection() {
     DatabaseCredentials credentials = credentials().orElseThrow(() ->
-        new SQLException("No database configured: set DB_URL, or sign in when serving HTTP"));
+        new CreationException("No database configured: set DB_URL, or sign in when serving HTTP"));
     HikariDataSource source = dataSourceFor(credentials);
     LOG.debug("Requesting connection from HikariCP pool '" + source.getPoolName() + "'");
-    Connection conn = source.getConnection();
+    Connection conn;
+    try {
+      conn = source.getConnection();
+    } catch (SQLException e) {
+      throw new CreationException(e.getMessage(), e);
+    }
     LOG.debug("Connection obtained successfully (hashCode=" + System.identityHashCode(conn) + ")");
     return conn;
   }
