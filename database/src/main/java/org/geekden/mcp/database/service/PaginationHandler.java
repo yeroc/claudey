@@ -86,24 +86,4 @@ public class PaginationHandler {
     return pageSize;
   }
 
-  /**
-   * Check if more data is available based on the number of rows fetched.
-   *
-   * @param rowsFetched Number of rows fetched
-   * @return true if more data is available (fetched PAGE_SIZE + 1 rows)
-   */
-  public boolean hasMoreData(int rowsFetched) {
-    return rowsFetched > pageSize;
-  }
-
-  /**
-   * Get the maximum number of rows to display.
-   * When PAGE_SIZE + 1 rows are fetched, only display PAGE_SIZE rows.
-   *
-   * @param rowsFetched Number of rows fetched
-   * @return Number of rows to display
-   */
-  public int getRowsToDisplay(int rowsFetched) {
-    return Math.min(rowsFetched, pageSize);
-  }
 }

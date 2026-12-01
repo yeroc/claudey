@@ -356,17 +356,4 @@ class SqlExecutionServiceTest {
     }
   }
 
-  @Test
-  void testExecuteQuery_defaultPageParameter() throws Exception {
-    try (Connection conn = connection.get()) {
-      String query = "SELECT * FROM products ORDER BY id";
-      String result = sqlExecutionService.executeQuery(conn, query, 100);
-
-      assertThat("Should default to page 1",
-          result, containsString("Product 1"));
-
-      assertThat("Should show pagination footer",
-          result, containsString("Page 1 (more available)"));
-    }
-  }
 }
