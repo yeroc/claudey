@@ -18,7 +18,7 @@ A Model Context Protocol (MCP) server for database introspection and SQL executi
 ### Prerequisites
 
 - Java 21+ (for JVM mode)
-- GraalVM 21+ (for native compilation)
+- GraalVM 25 (for native compilation)
 - PostgreSQL or SQLite database
 
 ### Installation
@@ -30,17 +30,17 @@ A Model Context Protocol (MCP) server for database introspection and SQL executi
 mvn clean package
 
 # Run the server
-java -jar target/quarkus-app/quarkus-run.jar
+java -jar database/target/mcp-database-server-*.jar
 ```
 
 #### Native Mode
 
 ```bash
 # Build native binary
-mvn package -Dnative
+mvn -pl database -am package -Dnative
 
 # Run native binary
-./target/test-app-1.0-SNAPSHOT-runner
+./database/target/mcp-database-server-HEAD-SNAPSHOT
 ```
 
 ## Configuration
@@ -57,7 +57,7 @@ export DB_PAGE_SIZE="100"  # Optional, default: 100
 ### Supported Databases
 
 - **PostgreSQL** - `jdbc:postgresql://host:port/database`
-- **SQLite** - `jdbc:sqlite:/path/to/database.db` or `jdbc:sqlite::memory:`
+- **SQLite** - `jdbc:sqlite:/path/to/database.db`
 
 ## Usage
 
@@ -66,7 +66,7 @@ export DB_PAGE_SIZE="100"  # Optional, default: 100
 Run the server in MCP mode to interact with MCP clients:
 
 ```bash
-java -jar target/quarkus-app/quarkus-run.jar
+java -jar database/target/mcp-database-server-*.jar
 ```
 
 ### MCP Mode (HTTP daemon)
@@ -96,22 +96,22 @@ Execute commands directly from the command line:
 
 ```bash
 # Show usage
-./target/test-app-1.0-SNAPSHOT-runner --cli
+./database/target/mcp-database-server-HEAD-SNAPSHOT --help
 
 # Introspect all schemas
-./target/test-app-1.0-SNAPSHOT-runner --cli introspect
+./database/target/mcp-database-server-HEAD-SNAPSHOT introspect
 
 # Introspect specific schema
-./target/test-app-1.0-SNAPSHOT-runner --cli introspect public
+./database/target/mcp-database-server-HEAD-SNAPSHOT introspect public
 
 # Introspect specific table
-./target/test-app-1.0-SNAPSHOT-runner --cli introspect public users
+./database/target/mcp-database-server-HEAD-SNAPSHOT introspect public users
 
 # Execute SQL query
-./target/test-app-1.0-SNAPSHOT-runner --cli query "SELECT * FROM users"
+./database/target/mcp-database-server-HEAD-SNAPSHOT query "SELECT * FROM users"
 
 # Execute SQL query with pagination
-./target/test-app-1.0-SNAPSHOT-runner --cli query "SELECT * FROM users" --page 2
+./database/target/mcp-database-server-HEAD-SNAPSHOT query "SELECT * FROM users" --page 2
 ```
 
 ## MCP Tools
@@ -126,7 +126,7 @@ Browse database schemas and table structures.
 
 **Examples:**
 ```json
-// List all schemas and tables
+// List all schemas
 { "name": "introspect" }
 
 // List tables in schema
@@ -136,7 +136,7 @@ Browse database schemas and table structures.
 { "name": "introspect", "arguments": { "schema": "public", "table": "users" } }
 ```
 
-### execute_sql
+### executeSql
 
 Execute SQL queries with automatic pagination.
 
@@ -147,13 +147,13 @@ Execute SQL queries with automatic pagination.
 **Examples:**
 ```json
 // Execute SELECT query
-{ "name": "execute_sql", "arguments": { "query": "SELECT * FROM users" } }
+{ "name": "executeSql", "arguments": { "query": "SELECT * FROM users" } }
 
 // Execute with pagination
-{ "name": "execute_sql", "arguments": { "query": "SELECT * FROM users", "page": 2 } }
+{ "name": "executeSql", "arguments": { "query": "SELECT * FROM users", "page": 2 } }
 
 // Execute INSERT
-{ "name": "execute_sql", "arguments": { "query": "INSERT INTO users (name) VALUES ('Alice')" } }
+{ "name": "executeSql", "arguments": { "query": "INSERT INTO users (name) VALUES ('Alice')" } }
 ```
 
 ## Development
@@ -187,38 +187,14 @@ export DB_URL="jdbc:postgresql://localhost:5432/testdb"
 export DB_USERNAME="testuser"
 export DB_PASSWORD="testpass"
 mvn test
-
-# Run with SQLite
-export DB_URL="jdbc:sqlite::memory:"
-mvn test
 ```
-
-## Project Status
-
-**Current Phase**: Phase 2 - CI/CD & Release Pipeline
-
-See [Implementation Phases](docs/implementation-phases.md) for detailed roadmap.
-
-### ✅ Completed
-- Phase 1: Foundation & Project Setup (JVM mode)
-- Phase 2: CI/CD & Release Pipeline
-
-### 🚧 In Progress
-- Phase 1: Native compilation testing
-
-### 📋 Planned
-- Phase 3: Database Introspection Tool
-- Phase 4: SQL Execution Tool
-- Phase 5: Error Handling & Robustness
-- Phase 6: Integration Testing & Documentation
-- Phase 7: Performance Optimization (Optional)
 
 ## Architecture
 
-- **Framework**: Quarkus 3.27.0 LTS
+- **Framework**: Quarkus 3.40.x LTS
 - **Java Version**: 21
-- **MCP Extension**: Quarkiverse MCP Server stdio 1.7.0
-- **Connection Pooling**: Agroal
+- **MCP Extension**: Quarkiverse MCP Server (stdio and HTTP)
+- **Connection Pooling**: HikariCP
 - **Configuration**: MicroProfile Config
 - **Testing**: JUnit 5
 
