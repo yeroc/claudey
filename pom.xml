@@ -24,6 +24,7 @@
     <quarkus-mcp-server.version>2.1.0</quarkus-mcp-server.version>
     <compiler-plugin.version>3.16.0</compiler-plugin.version>
     <surefire-plugin.version>3.6.1</surefire-plugin.version>
+    <dependency-plugin.version>3.11.0</dependency-plugin.version>
     
     <hikari.version>7.1.0</hikari.version>
     <postgresql.version>42.7.15</postgresql.version>
