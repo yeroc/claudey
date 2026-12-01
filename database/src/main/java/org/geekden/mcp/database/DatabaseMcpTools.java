@@ -62,13 +62,13 @@ public class DatabaseMcpTools {
 
         if (schema == null) {
           // List all schemas
-          return listSchemas(metaData);
+          return introspectionService.listSchemas(metaData);
         } else if (table == null) {
           // List tables in schema
-          return listTables(metaData, schema);
+          return introspectionService.listTables(metaData, schema);
         } else {
           // Show table details
-          return describeTable(metaData, schema, table);
+          return introspectionService.describeTable(metaData, schema, table);
         }
       }
     } catch (Exception e) {
@@ -106,33 +106,6 @@ public class DatabaseMcpTools {
     } catch (Exception e) {
       LOG.error("Error executing SQL", e);
       return "Error: " + e.getMessage();
-    }
-  }
-
-  private String listSchemas(DatabaseMetaData metaData) {
-    try {
-      return introspectionService.listSchemas(metaData);
-    } catch (Exception e) {
-      LOG.error("Error listing schemas", e);
-      return "Error listing schemas: " + e.getMessage();
-    }
-  }
-
-  private String listTables(DatabaseMetaData metaData, String schema) {
-    try {
-      return introspectionService.listTables(metaData, schema);
-    } catch (Exception e) {
-      LOG.error("Error listing tables in schema: " + schema, e);
-      return "Error listing tables in schema " + schema + ": " + e.getMessage();
-    }
-  }
-
-  private String describeTable(DatabaseMetaData metaData, String schema, String table) {
-    try {
-      return introspectionService.describeTable(metaData, schema, table);
-    } catch (Exception e) {
-      LOG.error("Error describing table: " + schema + "." + table, e);
-      return "Error describing table " + schema + "." + table + ": " + e.getMessage();
     }
   }
 }
