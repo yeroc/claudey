@@ -96,16 +96,6 @@ public class ResultSetFormatter {
   }
 
   /**
-   * Format a simple message (for non-SELECT queries).
-   *
-   * @param message Message to format
-   * @return Formatted message
-   */
-  public static String formatMessage(String message) {
-    return message;
-  }
-
-  /**
    * Format affected row count for DML operations.
    *
    * @param rowCount Number of rows affected

@@ -161,14 +161,6 @@ class ResultSetFormatterTest {
   }
 
   @Test
-  void testFormatMessage() {
-    String result = ResultSetFormatter.formatMessage("Operation completed successfully");
-
-    assertThat("Should return message as-is",
-        result, is("Operation completed successfully"));
-  }
-
-  @Test
   void testFormatRowCount_zero() {
     String result = ResultSetFormatter.formatRowCount(0);
 

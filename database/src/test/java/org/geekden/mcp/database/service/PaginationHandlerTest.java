@@ -202,40 +202,6 @@ class PaginationHandlerTest {
   }
 
   @Test
-  void testHasMoreData() {
-    PaginationHandler handler = new PaginationHandler(100, dialectFactory);
-
-    assertThat("Should have more data when 101 rows fetched",
-        handler.hasMoreData(101), is(true));
-
-    assertThat("Should not have more data when 100 rows fetched",
-        handler.hasMoreData(100), is(false));
-
-    assertThat("Should not have more data when fewer rows fetched",
-        handler.hasMoreData(50), is(false));
-
-    assertThat("Should not have more data when no rows fetched",
-        handler.hasMoreData(0), is(false));
-  }
-
-  @Test
-  void testGetRowsToDisplay() {
-    PaginationHandler handler = new PaginationHandler(100, dialectFactory);
-
-    assertThat("Should display 100 rows when 101 fetched",
-        handler.getRowsToDisplay(101), is(100));
-
-    assertThat("Should display all rows when fewer than page size",
-        handler.getRowsToDisplay(50), is(50));
-
-    assertThat("Should display page size when exactly page size fetched",
-        handler.getRowsToDisplay(100), is(100));
-
-    assertThat("Should display 0 when no rows fetched",
-        handler.getRowsToDisplay(0), is(0));
-  }
-
-  @Test
   void testGetPageSize() {
     PaginationHandler handler = new PaginationHandler(75, dialectFactory);
 

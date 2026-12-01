@@ -94,18 +94,6 @@ public class SqlExecutionService {
   }
 
   /**
-   * Execute a SQL query with default page number (1).
-   *
-   * @param connection Database connection
-   * @param query      SQL query to execute
-   * @param pageSize   Number of rows per page
-   * @return Formatted query result
-   */
-  public String executeQuery(Connection connection, String query, int pageSize) throws SQLException {
-    return executeQuery(connection, query, 1, pageSize);
-  }
-
-  /**
    * Check if a SQL statement is a DDL (Data Definition Language) statement.
    * DDL statements modify database structure rather than data.
    *
