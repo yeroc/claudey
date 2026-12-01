@@ -83,10 +83,6 @@ public class DatabaseMcpTools {
         return "Error: Database not configured. Set DB_URL, DB_USERNAME, and DB_PASSWORD environment variables.";
       }
 
-      if (page < 1) {
-        return "Error: Page number must be >= 1";
-      }
-
       try (Connection conn = connection.get()) {
         return sqlExecutionService.executeQuery(conn, query, page, config.getPageSize());
       }
