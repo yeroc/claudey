@@ -109,6 +109,9 @@ jobs:
           body_path: release-notes.md
           files: release-files/*
           draft: false
-          prerelease: false
+          # Versions with a suffix, such as 1.1.0-beta-1, are pre-releases
+          prerelease: ${{ contains(needs.setup.outputs.version, '-') }}
+          # GitHub lists the pull requests merged since the previous release after the body
+          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
