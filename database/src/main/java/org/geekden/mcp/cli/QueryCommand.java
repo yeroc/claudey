@@ -64,12 +64,6 @@ public class QueryCommand implements Callable<Integer> {
       return 1;
     }
 
-    // Validate page number
-    if (page < 1) {
-      output.printErr("Page number must be >= 1");
-      return 1;
-    }
-
     try (Connection conn = connection.get()) {
       String result = sqlExecutionService.executeQuery(conn, sql, page, config.getPageSize());
       output.printOut(result);

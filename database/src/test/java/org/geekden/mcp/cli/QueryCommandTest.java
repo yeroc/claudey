@@ -122,12 +122,16 @@ class QueryCommandTest {
   void testCliQueryInvalidPageNumberFails() {
     int exitCode = execute("SELECT * FROM cli_test_data", "--page", "0");
     assertThat("Should fail with invalid page number", exitCode, is(1));
+    assertThat("Should explain the page number rule", output.getStderr(),
+        containsString("Page number must be >= 1"));
   }
 
   @Test
   void testCliQueryNegativePageNumberFails() {
     int exitCode = execute("SELECT * FROM cli_test_data", "--page", "-1");
     assertThat("Should fail with negative page number", exitCode, is(1));
+    assertThat("Should explain the page number rule", output.getStderr(),
+        containsString("Page number must be >= 1"));
   }
 
   @Test
