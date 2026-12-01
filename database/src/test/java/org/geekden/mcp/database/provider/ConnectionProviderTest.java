@@ -1,6 +1,7 @@
 package org.geekden.mcp.database.provider;
 
 import com.zaxxer.hikari.HikariDataSource;
+import jakarta.enterprise.inject.CreationException;
 import org.geekden.mcp.database.auth.DatabaseCredentials;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -96,7 +97,6 @@ class ConnectionProviderTest {
 
     assertThat("Should connect with DB_URL, DB_USERNAME and DB_PASSWORD",
         provider.credentials(), is(Optional.of(new DatabaseCredentials(url, "user", "secret"))));
-    assertThat("Should be configured", provider.isConfigured(), is(true));
   }
 
   @Test
@@ -117,7 +117,6 @@ class ConnectionProviderTest {
       provider.configuredUrl = unset;
 
       assertThat("Should have no credentials", provider.credentials(), is(Optional.empty()));
-      assertThat("Should not be configured", provider.isConfigured(), is(false));
     }
   }
 
@@ -139,9 +138,25 @@ class ConnectionProviderTest {
   void connectionWithoutCredentialsIsRefused() {
     provider.configuredUrl = Optional.empty();
 
-    SQLException refused = assertThrows(SQLException.class, () -> provider.produceConnection());
+    // CreationException, which CDI passes to callers as it is; it would wrap an SQLException
+    CreationException refused = assertThrows(CreationException.class, () -> provider.produceConnection());
     assertThat("Should say there is no database to connect to", refused.getMessage(),
         is("No database configured: set DB_URL, or sign in when serving HTTP"));
+  }
+
+  @Test
+  void connectionThePoolCannotProvideIsRefusedWithThePoolsMessage() {
+    provider.configuredUrl = Optional.of(url);
+    provider.username = Optional.empty();
+    provider.password = Optional.empty();
+    HikariDataSource pool = provider.dataSourceFor(new DatabaseCredentials(url, "", ""));
+    pool.close();
+
+    CreationException refused = assertThrows(CreationException.class, () -> provider.produceConnection());
+    assertThat("Should give the pool's reason without naming the exception type", refused.getMessage(),
+        is("HikariDataSource " + pool + " has been closed."));
+    assertThat("Should keep the pool's exception as the cause", refused.getCause(),
+        is(instanceOf(SQLException.class)));
   }
 
   @Test
