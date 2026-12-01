@@ -8,7 +8,6 @@ import org.jboss.logging.Logger;
 import picocli.CommandLine;
 
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.util.concurrent.Callable;
 
 /**
@@ -64,24 +63,7 @@ public class IntrospectCommand implements Callable<Integer> {
     }
 
     try (Connection conn = connection.get()) {
-      DatabaseMetaData metaData = conn.getMetaData();
-
-      String result;
-      if (table != null) {
-        // introspect <schema> <table>
-        if (schema == null) {
-          output.printErr("Error: Schema name is required when table name is specified");
-          return 1;
-        }
-        result = introspectionService.describeTable(metaData, schema, table);
-      } else if (schema != null) {
-        // introspect <schema>
-        result = introspectionService.listTables(metaData, schema);
-      } else {
-        // introspect
-        result = introspectionService.listSchemas(metaData);
-      }
-
+      String result = introspectionService.introspect(conn.getMetaData(), schema, table);
       output.printOut(result);
       return 0;
     } catch (Exception e) {
