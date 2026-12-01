@@ -22,7 +22,7 @@ public class DialectFactory {
 
     for (DatabaseDialect dialect : DIALECTS) {
       if (dialect.accepts(metaData)) {
-        LOG.infof("Using %s dialect", dialect.getName());
+        LOG.debugf("Using %s dialect", dialect.getName());
         return dialect;
       }
     }
