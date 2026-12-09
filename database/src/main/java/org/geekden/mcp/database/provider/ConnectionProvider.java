@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.HexFormat;
@@ -156,7 +157,23 @@ public class ConnectionProvider {
     HikariDataSource created = new HikariDataSource(config);
     LOG.info("HikariCP connection pool initialized successfully");
     LOG.info("==========================================");
+    logDatabase(created);
     return created;
+  }
+
+  /**
+   * Logs which database and driver a pool connects to. The connection borrowed
+   * for this stays in the pool for the caller about to use it.
+   */
+  private static void logDatabase(HikariDataSource source) {
+    try (Connection conn = source.getConnection()) {
+      DatabaseMetaData metaData = conn.getMetaData();
+      LOG.info(String.format("Connected to %s %s (Driver: %s %s)",
+          metaData.getDatabaseProductName(), metaData.getDatabaseProductVersion(),
+          metaData.getDriverName(), metaData.getDriverVersion()));
+    } catch (SQLException e) {
+      LOG.warn("Failed to get database info: " + e.getMessage());
+    }
   }
 
   /**

@@ -16,10 +16,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -132,6 +136,41 @@ class ConnectionProviderTest {
           provider.dataSourceFor(new DatabaseCredentials(url, "", ""))
               .getHikariPoolMXBean().getActiveConnections(), is(1));
     }
+  }
+
+  @Test
+  void firstConnectionFromAPoolLogsTheDatabase() throws Exception {
+    provider.configuredUrl = Optional.of(url);
+    provider.username = Optional.empty();
+    provider.password = Optional.empty();
+
+    List<String> logged = new CopyOnWriteArrayList<>();
+    Logger logger = Logger.getLogger(ConnectionProvider.class.getName());
+    Handler capture = new Handler() {
+      @Override
+      public void publish(LogRecord record) {
+        logged.add(record.getLevel() + " " + record.getMessage());
+      }
+
+      @Override
+      public void flush() {
+      }
+
+      @Override
+      public void close() {
+      }
+    };
+    logger.addHandler(capture);
+    try {
+      provider.produceConnection().close();
+      provider.produceConnection().close();
+    } finally {
+      logger.removeHandler(capture);
+    }
+
+    List<String> connected = logged.stream().filter(line -> line.contains("Connected to")).toList();
+    assertThat("Should log the database and driver once, for the pool's first connection",
+        connected, contains(matchesPattern("INFO Connected to SQLite \\S+ \\(Driver: SQLite JDBC \\S+\\)")));
   }
 
   @Test
