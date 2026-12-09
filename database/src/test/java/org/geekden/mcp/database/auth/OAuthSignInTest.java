@@ -369,6 +369,16 @@ class OAuthSignInTest {
   }
 
   @Test
+  void testSignInFormSubmitsWithItsOrigin() throws Exception {
+    JsonObject server = authorizationServerMetadata();
+    HttpResponse<String> form = signInPage(server, register(server), REDIRECT_URI);
+
+    // Under no-referrer, browsers send "Origin: null" with the form, which CORS refuses
+    assertThat("Should let the browser send the page's origin with the form, and no referrer elsewhere",
+        form.headers().firstValue("Referrer-Policy").orElse(""), is("same-origin"));
+  }
+
+  @Test
   void testSignInWithForgedRequestIsRefused() throws Exception {
     JsonObject server = authorizationServerMetadata();
 

@@ -185,7 +185,7 @@ final class JdbcSignIn implements SignIn {
         .putHeader(HttpHeaders.CONTENT_TYPE, "text/html; charset=UTF-8")
         .putHeader(HttpHeaders.CACHE_CONTROL, "no-store")
         .putHeader("X-Frame-Options", "DENY")
-        .putHeader("Referrer-Policy", "no-referrer")
+        .putHeader("Referrer-Policy", "same-origin")
         .putHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         .putHeader("X-Content-Type-Options", "nosniff")
         .end("""
