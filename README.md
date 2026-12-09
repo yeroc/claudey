@@ -90,6 +90,37 @@ claude mcp add --transport http orders-db http://127.0.0.1:7432/mcp
 - **Restarting the server signs everyone out.** Tokens are sealed with a key generated at startup, so a restart invalidates them all. Clients are asked to sign in again; `/mcp` → **Authenticate** goes straight to the form. To keep sign-ins across restarts, set `MCP_SEAL_KEY` to a base64-encoded 32-byte key (e.g. `openssl rand -base64 32`).
 - **Your browser can remember the form.** Its password manager can save and fill the JDBC URL, username and password.
 
+#### Starting on demand with systemd
+
+systemd can hold the port and start the server on the first connection. It hands the listening socket over on stdin, and the server serves on that socket instead of `--port`.
+
+`~/.config/systemd/user/mcp-database.socket`:
+
+```ini
+[Socket]
+ListenStream=127.0.0.1:7432
+
+[Install]
+WantedBy=sockets.target
+```
+
+`~/.config/systemd/user/mcp-database.service`:
+
+```ini
+[Service]
+ExecStart=%h/bin/mcp-database-server serve
+StandardInput=socket
+# MCP_SEAL_KEY=<openssl rand -base64 32>, so restarts keep sign-ins
+EnvironmentFile=%h/.config/mcp-database/env
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now mcp-database.socket
+```
+
+The socket must listen on loopback: `ListenStream=7432` alone listens on every interface, and the server refuses it.
+
 ### CLI Mode
 
 Execute commands directly from the command line:
